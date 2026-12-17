@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+node_modules/
+.DS_Store
+Thumbs.db
+*.tmp
+
+# Stage 4 offline MediaPipe & 1-Euro vendor assets (re-fetch via live2d_hakimi/scripts/fetch_stage4_vendor.py)
+live2d_hakimi/studio/vendor/

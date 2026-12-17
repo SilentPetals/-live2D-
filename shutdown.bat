@@ -1,0 +1,3 @@
+@echo off
+title Stop Hakimi Live2D Studio
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$pids = @(netstat -ano | Select-String -Pattern ':8765\s+.*LISTENING\s+(\d+)\s*$' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value } | Where-Object { $_ -gt 0 } | Sort-Object -Unique); if ($pids.Count -eq 0) { Write-Host 'Hakimi Live2D Studio (port 8765) is not running.' -ForegroundColor Yellow } else { foreach ($procId in $pids) { Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue; Write-Host ('Stopped Hakimi Live2D Studio server (PID ' + $procId + ').') -ForegroundColor Green } }; Start-Sleep -Milliseconds 1200"

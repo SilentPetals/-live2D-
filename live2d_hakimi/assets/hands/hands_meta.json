@@ -1,0 +1,317 @@
+{
+  "sprites": {
+    "open": {
+      "id": "open",
+      "label": "张开挥手",
+      "icon": "🖐️",
+      "file": "../assets/hands/sprites/open.png",
+      "width": 256,
+      "height": 256,
+      "pivot": {
+        "x": 128.0,
+        "y": 212.0
+      },
+      "masterScale": 0.54
+    },
+    "peace": {
+      "id": "peace",
+      "label": "剪刀比耶",
+      "icon": "✌️",
+      "file": "../assets/hands/sprites/peace.png",
+      "width": 256,
+      "height": 256,
+      "pivot": {
+        "x": 128.0,
+        "y": 212.0
+      },
+      "masterScale": 0.54
+    },
+    "point": {
+      "id": "point",
+      "label": "食指点脸",
+      "icon": "☝️",
+      "file": "../assets/hands/sprites/point.png",
+      "width": 256,
+      "height": 256,
+      "pivot": {
+        "x": 128.0,
+        "y": 212.0
+      },
+      "masterScale": 0.54
+    },
+    "catpaw": {
+      "id": "catpaw",
+      "label": "猫爪萌拳",
+      "icon": "🐾",
+      "file": "../assets/hands/sprites/catpaw.png",
+      "width": 256,
+      "height": 256,
+      "pivot": {
+        "x": 128.0,
+        "y": 212.0
+      },
+      "masterScale": 0.54
+    },
+    "fist": {
+      "id": "fist",
+      "label": "可爱握拳",
+      "icon": "✊",
+      "file": "../assets/hands/sprites/fist.png",
+      "width": 256,
+      "height": 256,
+      "pivot": {
+        "x": 128.0,
+        "y": 212.0
+      },
+      "masterScale": 0.54
+    },
+    "thumbsup": {
+      "id": "thumbsup",
+      "label": "竖指点赞",
+      "icon": "👍",
+      "file": "../assets/hands/sprites/thumbsup.png",
+      "width": 256,
+      "height": 256,
+      "pivot": {
+        "x": 128.0,
+        "y": 212.0
+      },
+      "masterScale": 0.54
+    },
+    "ok": {
+      "id": "ok",
+      "label": "OK 手势",
+      "icon": "👌",
+      "file": "../assets/hands/sprites/ok.png",
+      "width": 256,
+      "height": 256,
+      "pivot": {
+        "x": 128.0,
+        "y": 212.0
+      },
+      "masterScale": 0.54
+    },
+    "three": {
+      "id": "three",
+      "label": "竖起三指",
+      "icon": "3️⃣",
+      "file": "../assets/hands/sprites/three.png",
+      "width": 256,
+      "height": 256,
+      "pivot": {
+        "x": 128.0,
+        "y": 212.0
+      },
+      "masterScale": 0.54
+    },
+    "heart": {
+      "id": "heart",
+      "label": "单手比心",
+      "icon": "🫰",
+      "file": "../assets/hands/sprites/heart.png",
+      "width": 256,
+      "height": 256,
+      "pivot": {
+        "x": 128.0,
+        "y": 212.0
+      },
+      "masterScale": 0.54
+    }
+  },
+  "rig5": {
+    "palm": {
+      "base": "../assets/hands/rig5/palm/base.png",
+      "width": 384,
+      "height": 384,
+      "wrist": {
+        "x": 192.0,
+        "y": 336.0
+      },
+      "masterScale": 0.375,
+      "fingers": {
+        "thumb": {
+          "file": "../assets/hands/rig5/palm/thumb.png",
+          "pivot": {
+            "x": 126.5,
+            "y": 217.0
+          },
+          "tip": {
+            "x": 86.0,
+            "y": 164.0
+          },
+          "dir": {
+            "x": -0.6072,
+            "y": -0.7946
+          },
+          "length": 66.7,
+          "halfWidth": 13.12
+        },
+        "index": {
+          "file": "../assets/hands/rig5/palm/index.png",
+          "pivot": {
+            "x": 154.04,
+            "y": 164.0
+          },
+          "tip": {
+            "x": 139.0,
+            "y": 61.0
+          },
+          "dir": {
+            "x": -0.1445,
+            "y": -0.9895
+          },
+          "length": 104.09,
+          "halfWidth": 17.08
+        },
+        "middle": {
+          "file": "../assets/hands/rig5/palm/middle.png",
+          "pivot": {
+            "x": 187.0,
+            "y": 162.0
+          },
+          "tip": {
+            "x": 191.0,
+            "y": 43.0
+          },
+          "dir": {
+            "x": 0.0336,
+            "y": -0.9994
+          },
+          "length": 119.07,
+          "halfWidth": 16.0
+        },
+        "ring": {
+          "file": "../assets/hands/rig5/palm/ring.png",
+          "pivot": {
+            "x": 217.5,
+            "y": 169.5
+          },
+          "tip": {
+            "x": 240.0,
+            "y": 61.0
+          },
+          "dir": {
+            "x": 0.2031,
+            "y": -0.9792
+          },
+          "length": 110.81,
+          "halfWidth": 16.32
+        },
+        "pinky": {
+          "file": "../assets/hands/rig5/palm/pinky.png",
+          "pivot": {
+            "x": 243.0,
+            "y": 179.5
+          },
+          "tip": {
+            "x": 278.0,
+            "y": 108.0
+          },
+          "dir": {
+            "x": 0.4397,
+            "y": -0.8982
+          },
+          "length": 79.61,
+          "halfWidth": 11.28
+        }
+      }
+    },
+    "back": {
+      "base": "../assets/hands/rig5/back/base.png",
+      "width": 384,
+      "height": 384,
+      "wrist": {
+        "x": 192.0,
+        "y": 336.0
+      },
+      "masterScale": 0.375,
+      "fingers": {
+        "pinky": {
+          "file": "../assets/hands/rig5/back/pinky.png",
+          "pivot": {
+            "x": 140.0,
+            "y": 178.5
+          },
+          "tip": {
+            "x": 107.0,
+            "y": 108.0
+          },
+          "dir": {
+            "x": -0.4239,
+            "y": -0.9057
+          },
+          "length": 77.84,
+          "halfWidth": 10.31
+        },
+        "ring": {
+          "file": "../assets/hands/rig5/back/ring.png",
+          "pivot": {
+            "x": 164.5,
+            "y": 169.0
+          },
+          "tip": {
+            "x": 145.0,
+            "y": 61.0
+          },
+          "dir": {
+            "x": -0.1777,
+            "y": -0.9841
+          },
+          "length": 109.75,
+          "halfWidth": 16.1
+        },
+        "middle": {
+          "file": "../assets/hands/rig5/back/middle.png",
+          "pivot": {
+            "x": 195.0,
+            "y": 162.0
+          },
+          "tip": {
+            "x": 192.0,
+            "y": 43.0
+          },
+          "dir": {
+            "x": -0.0252,
+            "y": -0.9997
+          },
+          "length": 119.04,
+          "halfWidth": 16.0
+        },
+        "index": {
+          "file": "../assets/hands/rig5/back/index.png",
+          "pivot": {
+            "x": 227.96,
+            "y": 164.0
+          },
+          "tip": {
+            "x": 245.0,
+            "y": 62.0
+          },
+          "dir": {
+            "x": 0.1648,
+            "y": -0.9863
+          },
+          "length": 103.41,
+          "halfWidth": 17.08
+        },
+        "thumb": {
+          "file": "../assets/hands/rig5/back/thumb.png",
+          "pivot": {
+            "x": 255.5,
+            "y": 217.0
+          },
+          "tip": {
+            "x": 299.0,
+            "y": 164.0
+          },
+          "dir": {
+            "x": 0.6344,
+            "y": -0.773
+          },
+          "length": 68.57,
+          "halfWidth": 13.79
+        }
+      }
+    }
+  }
+}

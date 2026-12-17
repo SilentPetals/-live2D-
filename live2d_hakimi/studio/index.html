@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hakimi · Live2D Studio</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="studio-shell bg-starry">
+    <!-- Top Workbench Toolbar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-star">✦</span>
+        <div class="brand-text">
+          <span class="brand-title">HAKIMI LIVE2D STUDIO</span>
+          <span class="brand-sub">Offline MediaPipe Face &amp; 5-Finger Tracking · 34-Layer WebGL2</span>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="segmented" id="view-mode-group" role="group" aria-label="视图模式">
+          <button class="seg-btn active" data-view="stage">舞台预览</button>
+          <button class="seg-btn" data-view="mesh">网格视图 Mesh</button>
+          <button class="seg-btn" data-view="wireframe">纯线框</button>
+        </div>
+
+        <div class="segmented" id="camera-group" role="group" aria-label="镜头预设">
+          <button class="seg-btn active" data-cam="full">全身</button>
+          <button class="seg-btn" data-cam="half">半身</button>
+          <button class="seg-btn" data-cam="face">特写</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="bg-switcher" id="bg-group" title="切换背景">
+          <button class="bg-dot bg-dot-starry active" data-bg="bg-starry" title="星空夜幕"></button>
+          <button class="bg-dot bg-dot-gray" data-bg="bg-gray" title="中性灰 (#B9B9B9)"></button>
+          <button class="bg-dot bg-dot-checker" data-bg="bg-checker" title="透明棋盘格"></button>
+          <button class="bg-dot bg-dot-green" data-bg="bg-green" title="直播绿幕"></button>
+        </div>
+        <div class="fps-badge" id="fps-badge">60 FPS</div>
+      </div>
+    </header>
+
+    <!-- Main Workspace Body -->
+    <main class="workspace">
+      <!-- Interactive Live2D Stage -->
+      <section class="stage-container" id="stage-container">
+        <canvas id="bg-particles" class="stage-canvas layer-bg"></canvas>
+        <canvas id="gl-canvas" class="stage-canvas layer-gl"></canvas>
+        <canvas id="fg-particles" class="stage-canvas layer-fg"></canvas>
+
+        <!-- Bottom-Left Telemetry & Stage 4 Neon FACE WIREFRAME Dock -->
+        <div class="telemetry-dock" id="telemetry-dock">
+          <div class="dock-header">
+            <span class="dock-dot" id="dock-dot"></span>
+            <span class="dock-title" id="dock-title">RIG TELEMETRY</span>
+            <span class="dock-tag" id="dock-tag">本地离线面捕</span>
+          </div>
+          <div class="wireframe-wrap hidden" id="wireframe-wrap">
+            <canvas id="wireframe-canvas" class="wireframe-canvas"></canvas>
+          </div>
+          <div class="telemetry-bars">
+            <div class="t-row">
+              <span>Yaw X</span>
+              <div class="t-track"><div class="t-fill" id="bar-yaw"></div></div>
+              <code id="val-yaw">0°</code>
+            </div>
+            <div class="t-row">
+              <span>Pitch Y</span>
+              <div class="t-track"><div class="t-fill" id="bar-pitch"></div></div>
+              <code id="val-pitch">0°</code>
+            </div>
+            <div class="t-row">
+              <span>Eye L/R</span>
+              <div class="t-track"><div class="t-fill accent-pink" id="bar-eye"></div></div>
+              <code id="val-eye">1.00</code>
+            </div>
+            <div class="t-row">
+              <span>Mouth</span>
+              <div class="t-track"><div class="t-fill accent-gold" id="bar-mouth"></div></div>
+              <code id="val-mouth">0.00</code>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom-Center Floating Action Pill -->
+        <div class="stage-pill">
+          <button class="pill-btn" id="btn-pet" title="摸摸头 (或直接点击角色头部)">
+            <span>✨</span> 摸摸头
+          </button>
+          <button class="pill-btn" id="btn-wave" title="挥手打招呼">
+            <span>👋</span> 挥手
+          </button>
+          <button class="pill-btn" id="btn-ear" title="抖动猫耳">
+            <span>🐱</span> 抖猫耳
+          </button>
+          <button class="pill-btn" id="btn-tail" title="欢快摇尾巴">
+            <span>〰️</span> 摇尾巴
+          </button>
+          <button class="pill-btn" id="btn-blink" title="立即眨眼">
+            <span>👁️</span> 眨眼
+          </button>
+          <span class="pill-sep"></span>
+          <span class="pill-hint">直接拖手抬臂(IK) · 滚轮缩放 · 双击复位</span>
+        </div>
+
+        <!-- Loading Progress Overlay -->
+        <div class="loading-overlay" id="loading-overlay">
+          <div class="loading-card">
+            <div class="loading-star">✦</div>
+            <div class="loading-title">正在装载 34 个高精度 Live2D 网格图层...</div>
+            <div class="loading-bar-bg">
+              <div class="loading-bar-fill" id="loading-bar-fill"></div>
+            </div>
+            <div class="loading-meta" id="loading-meta">0 / 34</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Studio Control Panel -->
+      <aside class="sidebar">
+        <div class="sidebar-tabs" id="sidebar-tabs">
+          <button class="tab-btn active" data-tab="studio">控制</button>
+          <button class="tab-btn" data-tab="hands">手势 &amp; 五指</button>
+          <button class="tab-btn" data-tab="params">参数</button>
+          <button class="tab-btn" data-tab="parts">图层 (34)</button>
+        </div>
+
+        <!-- TAB 1: Studio Control & Physics -->
+        <div class="tab-pane active" id="pane-studio">
+          <div class="panel-section">
+            <div class="section-title">交互驱动模式</div>
+            <div class="mode-grid mode-grid-4" id="driver-mode-group">
+              <button class="mode-btn active" data-driver="mouse">
+                <span class="m-icon">🖱️</span>
+                <span class="m-name">鼠标跟随</span>
+              </button>
+              <button class="mode-btn mode-btn-cam" data-driver="tracking">
+                <span class="m-icon">📹</span>
+                <span class="m-name">摄像头面捕</span>
+              </button>
+              <button class="mode-btn" data-driver="auto">
+                <span class="m-icon">✨</span>
+                <span class="m-name">自动演示</span>
+              </button>
+              <button class="mode-btn" data-driver="manual">
+                <span class="m-icon">🎚️</span>
+                <span class="m-name">手动参数</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Stage 4: Local Offline MediaPipe Face + Dual-Hand Tracking Panel -->
+          <div class="panel-section tracking-panel hidden" id="tracking-panel">
+            <div class="section-header-row">
+              <div class="section-title">摄像头面捕控制台</div>
+              <span class="privacy-pill" title="视频帧仅在浏览器本地 WASM/WebGL 处理，零云端上传">🔒 100% 本地离线</span>
+            </div>
+
+            <div class="track-status-row">
+              <span class="track-dot" id="track-status-dot"></span>
+              <span class="track-status-text" id="track-status-text">未启动 · 点击下方按钮开启</span>
+            </div>
+
+            <div class="track-cta-row">
+              <button class="track-primary-btn" id="btn-cam-toggle">📹 开启摄像头面捕</button>
+              <button class="track-demo-btn" id="btn-cam-demo" title="无摄像头时可预览 478 点霓虹线框与实时驱动">🧪 模拟体验</button>
+            </div>
+
+            <select id="select-camera-device" class="cam-select hidden" title="切换摄像头设备"></select>
+
+            <div class="track-error-box hidden" id="track-error-box"></div>
+
+            <!-- Stage 4.1 / 4.2: Glasses Optimization, Wink Solver & Persistent Eye Calibration Card -->
+            <div class="track-sub-card">
+              <div class="track-sub-header">
+                <span class="tsh-title">👓 眼镜优化与 Wink 校准</span>
+                <span class="tsh-right">
+                  <code class="eye-debug-badge" id="track-eye-debug" title="实时原始眼部闭眼度 (用于核对镜片反光基线)">L:-- R:--</code>
+                  <button class="eye-reset-btn" id="btn-track-reset-eye" title="清除已保存的眼部校准值，恢复默认基线">↺</button>
+                </span>
+              </div>
+              <div class="track-2col-row">
+                <button class="track-chip on" id="btn-track-glasses" title="融合 ARKit + 几何眼睑比 (EAR) 并稳定镜片视线">👓 眼镜优化</button>
+                <button class="track-chip on" id="btn-track-linked-blink" title="抑制休息态镜片反光抖动与双眼齐眨，可独立关闭">👀 双眼防抖</button>
+              </div>
+              <div class="wink-assist-row">
+                <span class="wink-assist-label" title="单眼闭时自动抵消另一只眼的生理伴随眯眼，让 Wink 干脆利落">😉 Wink 辅助</span>
+                <div class="wink-seg" id="wink-assist-group">
+                  <button class="wink-seg-btn" data-wink="off" type="button">关</button>
+                  <button class="wink-seg-btn active" data-wink="standard" type="button">标准</button>
+                  <button class="wink-seg-btn" data-wink="strong" type="button">强力</button>
+                </div>
+              </div>
+              <div class="track-2col-row" style="margin-top: 5px;">
+                <button class="track-chip calib-chip" id="btn-track-calibrate" title="自然正坐睁眼时点击：归零头角/肩倾与睁眼基线（自动记忆）">🎯 校准中性+睁眼</button>
+                <button class="track-chip calib-chip" id="btn-track-calib-close" title="点击后自然闭眼 1.2 秒，采集戴眼镜真实闭眼峰值（自动记忆）">😌 闭眼1秒校准</button>
+              </div>
+              <div class="slider-list track-sliders" style="margin-top: 7px;">
+                <div class="slider-row">
+                  <div class="slider-top">
+                    <span class="slider-label">眨眼灵敏度 (眼镜推荐 1.2~1.5)</span>
+                    <span class="slider-val" id="val-track-blink">1.25x</span>
+                  </div>
+                  <input type="range" id="slider-track-blink" min="0.6" max="2.2" step="0.05" value="1.25" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Prominent On-Demand Dual-Hand 21-Keypoint + Option 1B Pose Fusion Card -->
+            <div class="track-hand-card">
+              <button class="track-hand-toggle" id="btn-track-hands" type="button">
+                <span class="tht-left">
+                  <span class="tht-icon">🖐️</span>
+                  <span class="tht-text">
+                    <span class="tht-title">双手 21 点 + 骨架融合</span>
+                    <span class="tht-sub">Pose 1B 肘腕接管 · 高位摄像头补偿</span>
+                  </span>
+                </span>
+                <span class="tht-switch" id="track-hand-switch"></span>
+              </button>
+
+              <div class="track-hand-mode-wrap hidden" id="track-hand-mode-wrap">
+                <button class="track-pose-toggle on" id="btn-track-pose" type="button" title="启用本地 PoseLandmarker (1B) 融合真实肩/肘/腕骨架，侧手与挥手模糊不断连">
+                  <span class="tpt-text">
+                    <span class="tpt-title">🦴 上半身骨架融合 (1B)</span>
+                    <span class="tpt-sub" id="track-pose-sub">真肘角驱动 · 侧手/丢帧无缝接管</span>
+                  </span>
+                  <span class="tht-switch"></span>
+                </button>
+                <div class="segmented-full" id="track-hand-mode-group" style="margin-top: 6px;">
+                  <button class="seg-full-btn active" data-htmode="rig5">🖐️ 自由五指 (双面)</button>
+                  <button class="seg-full-btn" data-htmode="sprite">🎨 自动手绘手势</button>
+                </div>
+                <div class="slider-list track-sliders" style="margin-top: 8px;">
+                  <div class="slider-row">
+                    <div class="slider-top">
+                      <span class="slider-label">高位抬手补偿 (脸偏低时调高)</span>
+                      <span class="slider-val" id="val-hand-lift">+65</span>
+                    </div>
+                    <input type="range" id="slider-hand-lift" min="-40" max="180" step="5" value="65" />
+                  </div>
+                  <div class="slider-row">
+                    <div class="slider-top">
+                      <span class="slider-label">手部活动幅度倍率</span>
+                      <span class="slider-val" id="val-hand-gain">1.22x</span>
+                    </div>
+                    <input type="range" id="slider-hand-gain" min="0.7" max="1.8" step="0.04" value="1.22" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="track-action-row">
+              <button class="track-chip on" id="btn-track-wide" title="1280x720 宽屏视野避免左右裁切，扩大手部捕获范围">📐 宽屏16:9</button>
+              <button class="track-chip on" id="btn-track-mirror" title="左右镜像翻转（推荐自拍视角）">🪞 镜像</button>
+              <button class="track-chip on" id="btn-track-privacy" title="纯黑霓虹线框防露脸 / 淡化底图调试">🕶️ 隐私线框</button>
+              <button class="track-chip" id="btn-track-hide-dock" title="面捕时隐藏左下角线框与监控框（录屏/直播更清爽）">🙈 隐藏左下框</button>
+            </div>
+
+            <div class="slider-list track-sliders">
+              <div class="slider-row">
+                <div class="slider-top">
+                  <span class="slider-label">1€ 防抖平滑度</span>
+                  <span class="slider-val" id="val-track-smooth">0.45</span>
+                </div>
+                <input type="range" id="slider-track-smooth" min="0" max="1" step="0.05" value="0.45" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-top">
+                  <span class="slider-label">转头灵敏度</span>
+                  <span class="slider-val" id="val-track-sens">1.05x</span>
+                </div>
+                <input type="range" id="slider-track-sens" min="0.5" max="1.8" step="0.05" value="1.05" />
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-title">表情预设</div>
+            <div class="expr-grid" id="expr-grid"></div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-header-row">
+              <div class="section-title">手臂动作预设 · 2D IK</div>
+              <button class="mini-link" id="btn-release-hands">复位双臂</button>
+            </div>
+            <div class="gesture-grid" id="gesture-grid"></div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-header-row">
+              <div class="section-title">实时物理参数</div>
+              <button class="mini-link" id="btn-reset-physics">恢复默认</button>
+            </div>
+            <div class="slider-list" id="physics-sliders"></div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-title">特效与自动化开关</div>
+            <div class="toggle-grid" id="feature-toggles"></div>
+          </div>
+        </div>
+
+        <!-- TAB 2: Dual-Track Hand Signs & Independent 5-Finger Studio -->
+        <div class="tab-pane" id="pane-hands">
+          <div class="panel-section">
+            <div class="section-header-row">
+              <div class="section-title">操作目标手</div>
+              <button class="mini-link" id="btn-hands-reset">重置双手</button>
+            </div>
+            <div class="segmented-full" id="hand-target-group">
+              <button class="seg-full-btn" data-hand-target="L">左手 (画面左)</button>
+              <button class="seg-full-btn" data-hand-target="R">右手 (画面右)</button>
+              <button class="seg-full-btn active" data-hand-target="both">双手同步</button>
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-title">手部渲染轨道</div>
+            <div class="track-switch" id="hand-track-group">
+              <button class="track-btn active" data-track="sprite">
+                <span class="t-icon">🎨</span>
+                <span class="t-label">手绘差分 (10种)</span>
+              </button>
+              <button class="track-btn" data-track="rig5">
+                <span class="t-icon">🖐️</span>
+                <span class="t-label">自由五指 (双面)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Track 1: 10 Hand-Drawn Cel-Shaded Sprite Signs -->
+          <div class="panel-section" id="section-track-sprite">
+            <div class="section-title">精致手型差分图集</div>
+            <div class="handsign-grid" id="handsign-grid"></div>
+          </div>
+
+          <!-- Track 2: Dual-Side Independent 5-Finger Articulated Rig -->
+          <div class="panel-section hidden" id="section-track-rig5">
+            <div class="section-header-row">
+              <div class="section-title">手掌朝向 (正反翻转)</div>
+              <div class="parts-actions">
+                <button class="mini-link" id="btn-fingers-open">全伸</button>
+                <button class="mini-link" id="btn-fingers-fist">全握</button>
+              </div>
+            </div>
+            <div class="facing-switch" id="hand-facing-group">
+              <button class="facing-btn active" data-facing="palm">✋ 掌心朝前</button>
+              <button class="facing-btn" data-facing="back">🤚 手背朝前</button>
+            </div>
+
+            <div class="section-title" style="margin-top: 12px;">快捷伸指手势</div>
+            <div class="finger-preset-grid" id="finger-preset-grid"></div>
+
+            <div class="section-title" style="margin-top: 12px;">单指独立弯折 (0% 伸直 → 100% 蜷曲)</div>
+            <div class="slider-list" id="finger-sliders"></div>
+          </div>
+
+          <!-- Quick Arm Raise Helper for Inspecting Hands Up Close -->
+          <div class="panel-section">
+            <div class="section-title">快捷抬臂展示</div>
+            <div class="quick-arm-row" id="quick-arm-row">
+              <button class="mini-pill" data-qgest="wave">👋 挥手抬右臂</button>
+              <button class="mini-pill" data-qgest="cheer">🙌 双手举高</button>
+              <button class="mini-pill" data-qgest="cheek">🌸 贴脸</button>
+              <button class="mini-pill" data-qgest="shy">🐾 抬胸前</button>
+              <button class="mini-pill" data-qgest="idle">🕊️ 垂手</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Direct Live2D Parameter Sliders -->
+        <div class="tab-pane" id="pane-params">
+          <div class="panel-section">
+            <div class="section-header-row">
+              <div class="section-title">Live2D 核心骨骼参数</div>
+              <button class="mini-link" id="btn-reset-params">全部归零</button>
+            </div>
+            <p class="section-hint">拖动任意滑块将自动切入「手动参数」模式进行精细调节。</p>
+            <div class="slider-list" id="param-sliders"></div>
+          </div>
+        </div>
+
+        <!-- TAB 3: 30-Layer Parts Inspector -->
+        <div class="tab-pane" id="pane-parts">
+          <div class="panel-section parts-header">
+            <div class="section-header-row">
+              <div class="section-title">34 个可变形网格图层</div>
+              <div class="parts-actions">
+                <button class="mini-link" id="btn-show-all">全显</button>
+                <button class="mini-link" id="btn-hide-all">全隐</button>
+              </div>
+            </div>
+            <p class="section-hint">悬停列表项可在舞台中高亮该图层的变形网格。</p>
+          </div>
+          <div class="parts-list" id="parts-list"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
