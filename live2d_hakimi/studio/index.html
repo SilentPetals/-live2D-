@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d17" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>Hakimi · Live2D Studio</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -11,7 +13,7 @@
     <!-- Top Workbench Toolbar -->
     <header class="topbar">
       <div class="brand">
-        <span class="brand-star">✦</span>
+        <span class="brand-star" aria-hidden="true">✦</span>
         <div class="brand-text">
           <span class="brand-title">HAKIMI LIVE2D STUDIO</span>
           <span class="brand-sub">Offline MediaPipe Face &amp; 5-Finger Tracking · 34-Layer WebGL2</span>
@@ -19,27 +21,38 @@
       </div>
 
       <div class="topbar-center">
-        <div class="segmented" id="view-mode-group" role="group" aria-label="视图模式">
-          <button class="seg-btn active" data-view="stage">舞台预览</button>
-          <button class="seg-btn" data-view="mesh">网格视图 Mesh</button>
-          <button class="seg-btn" data-view="wireframe">纯线框</button>
+        <div class="segmented segmented-view" id="view-mode-group" role="group" aria-label="视图模式">
+          <button class="seg-btn active" type="button" data-view="stage">舞台预览</button>
+          <button class="seg-btn" type="button" data-view="mesh">网格视图 Mesh</button>
+          <button class="seg-btn" type="button" data-view="wireframe">纯线框</button>
         </div>
 
-        <div class="segmented" id="camera-group" role="group" aria-label="镜头预设">
-          <button class="seg-btn active" data-cam="full">全身</button>
-          <button class="seg-btn" data-cam="half">半身</button>
-          <button class="seg-btn" data-cam="face">特写</button>
+        <div class="segmented segmented-cam" id="camera-group" role="group" aria-label="镜头预设">
+          <button class="seg-btn active" type="button" data-cam="full">全身</button>
+          <button class="seg-btn" type="button" data-cam="half">半身</button>
+          <button class="seg-btn" type="button" data-cam="face">特写</button>
         </div>
       </div>
 
       <div class="topbar-right">
-        <div class="bg-switcher" id="bg-group" title="切换背景">
-          <button class="bg-dot bg-dot-starry active" data-bg="bg-starry" title="星空夜幕"></button>
-          <button class="bg-dot bg-dot-gray" data-bg="bg-gray" title="中性灰 (#B9B9B9)"></button>
-          <button class="bg-dot bg-dot-checker" data-bg="bg-checker" title="透明棋盘格"></button>
-          <button class="bg-dot bg-dot-green" data-bg="bg-green" title="直播绿幕"></button>
+        <div class="bg-switcher" id="bg-group" role="group" aria-label="切换背景" title="切换背景">
+          <button class="bg-dot bg-dot-starry active" type="button" data-bg="bg-starry" title="星空夜幕" aria-label="星空夜幕背景"></button>
+          <button class="bg-dot bg-dot-gray" type="button" data-bg="bg-gray" title="中性灰 (#B9B9B9)" aria-label="中性灰背景"></button>
+          <button class="bg-dot bg-dot-checker" type="button" data-bg="bg-checker" title="透明棋盘格" aria-label="透明棋盘格背景"></button>
+          <button class="bg-dot bg-dot-green" type="button" data-bg="bg-green" title="直播绿幕" aria-label="直播绿幕背景"></button>
         </div>
         <div class="fps-badge" id="fps-badge">60 FPS</div>
+        <button
+          class="mobile-panel-toggle"
+          id="btn-mobile-panel"
+          type="button"
+          aria-expanded="false"
+          aria-controls="studio-sidebar"
+          aria-label="打开控制面板"
+        >
+          <span aria-hidden="true">🎛️</span>
+          <span class="mpt-label">控制</span>
+        </button>
       </div>
     </header>
 
@@ -86,23 +99,23 @@
         </div>
 
         <!-- Bottom-Center Floating Action Pill -->
-        <div class="stage-pill">
-          <button class="pill-btn" id="btn-pet" title="摸摸头 (或直接点击角色头部)">
-            <span>✨</span> 摸摸头
+        <div class="stage-pill" role="region" aria-label="快捷互动" tabindex="0">
+          <button class="pill-btn" type="button" id="btn-pet" title="摸摸头 (或直接点击角色头部)">
+            <span aria-hidden="true">✨</span> 摸摸头
           </button>
-          <button class="pill-btn" id="btn-wave" title="挥手打招呼">
-            <span>👋</span> 挥手
+          <button class="pill-btn" type="button" id="btn-wave" title="挥手打招呼">
+            <span aria-hidden="true">👋</span> 挥手
           </button>
-          <button class="pill-btn" id="btn-ear" title="抖动猫耳">
-            <span>🐱</span> 抖猫耳
+          <button class="pill-btn" type="button" id="btn-ear" title="抖动猫耳">
+            <span aria-hidden="true">🐱</span> 抖猫耳
           </button>
-          <button class="pill-btn" id="btn-tail" title="欢快摇尾巴">
-            <span>〰️</span> 摇尾巴
+          <button class="pill-btn" type="button" id="btn-tail" title="欢快摇尾巴">
+            <span aria-hidden="true">〰️</span> 摇尾巴
           </button>
-          <button class="pill-btn" id="btn-blink" title="立即眨眼">
-            <span>👁️</span> 眨眼
+          <button class="pill-btn" type="button" id="btn-blink" title="立即眨眼">
+            <span aria-hidden="true">👁️</span> 眨眼
           </button>
-          <span class="pill-sep"></span>
+          <span class="pill-sep" aria-hidden="true"></span>
           <span class="pill-hint">直接拖手抬臂(IK) · 滚轮缩放 · 双击复位</span>
         </div>
 
@@ -115,17 +128,65 @@
               <div class="loading-bar-fill" id="loading-bar-fill"></div>
             </div>
             <div class="loading-meta" id="loading-meta">0 / 34</div>
+            <div class="loading-note">首次进入加载素材较慢，请稍等片刻…</div>
           </div>
         </div>
       </section>
 
-      <!-- Right Studio Control Panel -->
-      <aside class="sidebar">
-        <div class="sidebar-tabs" id="sidebar-tabs">
-          <button class="tab-btn active" data-tab="studio">控制</button>
-          <button class="tab-btn" data-tab="hands">手势 &amp; 五指</button>
-          <button class="tab-btn" data-tab="params">参数</button>
-          <button class="tab-btn" data-tab="parts">图层 (34)</button>
+      <!-- Mobile Landscape Backdrop (used when sidebar overlays in landscape mode) -->
+      <div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
+
+      <!-- Right Studio Control Panel (Desktop sidebar / Mobile bottom sheet & landscape drawer) -->
+      <aside class="sidebar" id="studio-sidebar" aria-label="控制面板">
+        <!-- Mobile Sheet Header & Quick Stage Controls (hidden on desktop) -->
+        <div class="mobile-sheet-header" id="mobile-sheet-header">
+          <div class="mobile-sheet-handle-row">
+            <button
+              class="mobile-sheet-grab"
+              id="btn-mobile-sheet-grab"
+              type="button"
+              aria-label="切换控制面板高度"
+            >
+              <span class="mobile-sheet-bar" aria-hidden="true"></span>
+            </button>
+            <span class="mobile-sheet-title">控制面板</span>
+            <div class="mobile-sheet-actions">
+              <button
+                class="mobile-sheet-action"
+                id="btn-mobile-sheet-expand"
+                type="button"
+                aria-label="展开全屏面板"
+                title="切换半屏/高屏"
+              >⤢</button>
+              <button
+                class="mobile-sheet-action"
+                id="btn-mobile-panel-close"
+                type="button"
+                aria-label="收起控制面板"
+                title="收起"
+              >✕</button>
+            </div>
+          </div>
+          <div class="mobile-quick-row">
+            <div class="segmented mobile-view-seg" id="mobile-view-mode-group" role="group" aria-label="视图模式">
+              <button class="seg-btn active" type="button" data-view="stage">舞台</button>
+              <button class="seg-btn" type="button" data-view="mesh">网格</button>
+              <button class="seg-btn" type="button" data-view="wireframe">线框</button>
+            </div>
+            <div class="bg-switcher mobile-bg-switcher" id="mobile-bg-group" role="group" aria-label="切换背景">
+              <button class="bg-dot bg-dot-starry active" type="button" data-bg="bg-starry" title="星空夜幕" aria-label="星空夜幕背景"></button>
+              <button class="bg-dot bg-dot-gray" type="button" data-bg="bg-gray" title="中性灰" aria-label="中性灰背景"></button>
+              <button class="bg-dot bg-dot-checker" type="button" data-bg="bg-checker" title="透明棋盘格" aria-label="透明棋盘格背景"></button>
+              <button class="bg-dot bg-dot-green" type="button" data-bg="bg-green" title="直播绿幕" aria-label="直播绿幕背景"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sidebar-tabs" id="sidebar-tabs" role="tablist" aria-label="控制分页">
+          <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="studio">控制</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="hands">手势 &amp; 五指</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="params">参数</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="parts">图层 (34)</button>
         </div>
 
         <!-- TAB 1: Studio Control & Physics -->
@@ -133,20 +194,20 @@
           <div class="panel-section">
             <div class="section-title">交互驱动模式</div>
             <div class="mode-grid mode-grid-4" id="driver-mode-group">
-              <button class="mode-btn active" data-driver="mouse">
-                <span class="m-icon">🖱️</span>
-                <span class="m-name">鼠标跟随</span>
+              <button class="mode-btn active" type="button" data-driver="mouse">
+                <span class="m-icon" aria-hidden="true">🖱️</span>
+                <span class="m-name">鼠标 / 触控</span>
               </button>
-              <button class="mode-btn mode-btn-cam" data-driver="tracking">
-                <span class="m-icon">📹</span>
+              <button class="mode-btn mode-btn-cam" type="button" data-driver="tracking">
+                <span class="m-icon" aria-hidden="true">📹</span>
                 <span class="m-name">摄像头面捕</span>
               </button>
-              <button class="mode-btn" data-driver="auto">
-                <span class="m-icon">✨</span>
+              <button class="mode-btn" type="button" data-driver="auto">
+                <span class="m-icon" aria-hidden="true">✨</span>
                 <span class="m-name">自动演示</span>
               </button>
-              <button class="mode-btn" data-driver="manual">
-                <span class="m-icon">🎚️</span>
+              <button class="mode-btn" type="button" data-driver="manual">
+                <span class="m-icon" aria-hidden="true">🎚️</span>
                 <span class="m-name">手动参数</span>
               </button>
             </div>
@@ -161,15 +222,17 @@
 
             <div class="track-status-row">
               <span class="track-dot" id="track-status-dot"></span>
-              <span class="track-status-text" id="track-status-text">未启动 · 点击下方按钮开启</span>
+              <span class="track-status-text" id="track-status-text">未启动 · 首次开启加载模型较慢，请稍等</span>
             </div>
 
             <div class="track-cta-row">
-              <button class="track-primary-btn" id="btn-cam-toggle">📹 开启摄像头面捕</button>
-              <button class="track-demo-btn" id="btn-cam-demo" title="无摄像头时可预览 478 点霓虹线框与实时驱动">🧪 模拟体验</button>
+              <button class="track-primary-btn" type="button" id="btn-cam-toggle">📹 开启摄像头面捕</button>
+              <button class="track-demo-btn" type="button" id="btn-cam-demo" title="无摄像头时可预览 478 点霓虹线框与实时驱动">🧪 模拟体验</button>
             </div>
 
-            <select id="select-camera-device" class="cam-select hidden" title="切换摄像头设备"></select>
+            <div class="track-first-tip">⏳ 首次启动面捕或启用手部/骨架融合时需加载本地模型，加载较慢，请耐心稍等（后续会自动缓存加速）。</div>
+
+            <select id="select-camera-device" class="cam-select hidden" title="切换摄像头设备" aria-label="切换摄像头设备"></select>
 
             <div class="track-error-box hidden" id="track-error-box"></div>
 
@@ -179,7 +242,7 @@
                 <span class="tsh-title">👓 眼镜优化与 Wink 校准</span>
                 <span class="tsh-right">
                   <code class="eye-debug-badge" id="track-eye-debug" title="实时原始眼部闭眼度 (用于核对镜片反光基线)">L:-- R:--</code>
-                  <button class="eye-reset-btn" id="btn-track-reset-eye" title="清除已保存的眼部校准值，恢复默认基线">↺</button>
+                  <button class="eye-reset-btn" type="button" id="btn-track-reset-eye" title="清除已保存的眼部校准值，恢复默认基线" aria-label="重置眼部校准">↺</button>
                 </span>
               </div>
               <div class="track-2col-row">

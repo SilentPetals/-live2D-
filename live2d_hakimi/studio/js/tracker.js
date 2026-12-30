@@ -1038,7 +1038,7 @@ export class Live2DTracker {
     this.onSettingsChange(this.exportSettings());
     if (this.running && this.handTrackingEnabled && !this._poseLandmarker) {
       this._poseLoading = true;
-      this._emitStatus('loading', '正在装载本地上半身骨架模型 (1B)...');
+      this._emitStatus('loading', '正在加载上半身骨架模型 (1B)，首次启动较慢请稍等...');
       try {
         await this._ensurePoseLandmarker();
         this._poseLoading = false;
@@ -1095,7 +1095,9 @@ export class Live2DTracker {
       this._poseLoading = needPose;
       this._emitStatus(
         'loading',
-        needPose ? '正在装载本地双手 21 点 + 上半身骨架 (1B)...' : '正在装载本地双手 21 点模型...'
+        needPose
+          ? '正在加载双手 21 点 + 骨架模型，首次启动较慢请稍等...'
+          : '正在加载双手 21 点模型，首次启动较慢请稍等...'
       );
       try {
         const tasks = [];
@@ -1132,7 +1134,7 @@ export class Live2DTracker {
 
   async startCamera() {
     this.stop();
-    this._emitStatus('loading', '正在装载本地离线 MediaPipe 模型...');
+    this._emitStatus('loading', '正在加载本地离线面捕模型，首次启动较慢请稍等...');
 
     // Verify Secure Context & getUserMedia support first
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -1145,7 +1147,15 @@ export class Live2DTracker {
     }
 
     try {
-      const videoConstraints = this.wideFOV
+      const isPortraitMobile =
+        window.innerHeight > window.innerWidth && window.innerWidth <= 900;
+      const videoConstraints = isPortraitMobile
+        ? {
+            width: { ideal: this.wideFOV ? 720 : 480 },
+            height: { ideal: this.wideFOV ? 960 : 640 },
+            frameRate: { ideal: 30, max: 30 },
+          }
+        : this.wideFOV
         ? {
             width: { ideal: 1280 },
             height: { ideal: 720 },
@@ -1164,20 +1174,17 @@ export class Live2DTracker {
       }
 
       // Load local offline MediaPipe WASM + FaceLandmarker in parallel with webcam permission
-      // If a saved selectedDeviceId was unplugged, fall back cleanly to default camera
+      // If constraints or a saved deviceId fail on mobile/unplugged webcam, fall back cleanly
       const openCameraStream = async () => {
         try {
           return await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
         } catch (camErr) {
-          if (
-            this.selectedDeviceId &&
-            (camErr?.name === 'OverconstrainedError' || camErr?.name === 'NotFoundError')
-          ) {
+          if (camErr?.name === 'OverconstrainedError' || camErr?.name === 'NotFoundError') {
             this.selectedDeviceId = '';
-            const fallbackConstraints = { ...videoConstraints };
-            delete fallbackConstraints.deviceId;
-            fallbackConstraints.facingMode = 'user';
-            return await navigator.mediaDevices.getUserMedia({ video: fallbackConstraints, audio: false });
+            return await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: 'user' },
+              audio: false,
+            });
           }
           throw camErr;
         }
@@ -1223,6 +1230,8 @@ export class Live2DTracker {
         this._video.muted = true;
         this._video.playsInline = true;
         this._video.autoplay = true;
+        this._video.setAttribute('playsinline', '');
+        this._video.setAttribute('webkit-playsinline', '');
       }
       this._video.srcObject = stream;
       await this._video.play();
@@ -2582,9 +2591,12 @@ export class Live2DTracker {
       ctx.restore();
     }
 
-    // 5. Corner HUD telemetry chips
+    // 5. Corner HUD telemetry chips (compact format on narrow mobile PiP dock)
+    const isCompactHud = cssW < 170;
     ctx.fillStyle = 'rgba(116, 224, 255, 0.85)';
-    ctx.font = '600 9px "Cascadia Code", Consolas, monospace';
+    ctx.font = isCompactHud
+      ? '600 8px "Cascadia Code", Consolas, monospace'
+      : '600 9px "Cascadia Code", Consolas, monospace';
     ctx.textAlign = 'left';
     const modeTag = this.simulating ? 'SIM' : this.delegateUsed;
     const faceTag = this.stats.faceDetected ? 'FACE:OK' : 'FACE:--';
@@ -2594,7 +2606,10 @@ export class Live2DTracker {
     const handTag = this.handTrackingEnabled ? ` H:${this.stats.handsDetected}` : '';
     const glTag = this.glassesMode ? ' 👓' : '';
     const wkTag = this.stats.winkSide ? ` 😉${this.stats.winkSide}` : '';
-    ctx.fillText(`${modeTag}·${faceTag}${poseTag}${handTag}${glTag}${wkTag}`, 7, 13);
+    const hudText = isCompactHud
+      ? `${modeTag}·${this.stats.faceDetected ? 'OK' : '--'}${handTag}${wkTag}`
+      : `${modeTag}·${faceTag}${poseTag}${handTag}${glTag}${wkTag}`;
+    ctx.fillText(hudText, 7, 13, Math.max(40, cssW - 14));
 
     if (this.stats.handBadges.L || this.stats.handBadges.R) {
       ctx.textAlign = 'right';
@@ -2602,8 +2617,8 @@ export class Live2DTracker {
       const txt = [
         this.stats.handBadges.L ? `L:${this.stats.handBadges.L}` : '',
         this.stats.handBadges.R ? `R:${this.stats.handBadges.R}` : '',
-      ].filter(Boolean).join('  ');
-      ctx.fillText(txt, cssW - 7, cssH - 7);
+      ].filter(Boolean).join(isCompactHud ? ' ' : '  ');
+      ctx.fillText(txt, cssW - 7, cssH - 7, Math.max(40, cssW - 14));
     }
 
     // Subtle cyberpunk corner brackets

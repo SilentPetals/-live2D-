@@ -7,3 +7,7 @@ Thumbs.db
 
 # Stage 4 offline MediaPipe & 1-Euro vendor assets (re-fetch via live2d_hakimi/scripts/fetch_stage4_vendor.py)
 live2d_hakimi/studio/vendor/
+
+# Local Google Cloud / Firebase project binding (never commit personal project IDs)
+.firebaserc
+

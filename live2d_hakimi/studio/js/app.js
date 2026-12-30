@@ -140,9 +140,29 @@ class HakimiStudioApp {
     this.targetCamera = { ...CAMERA_PRESETS.full };
     this.cameraAnimating = false;
 
-    // Pointer / camera drag state
+    // Pointer / camera drag & multi-touch pinch state
     this.mouseNorm = { x: 0, y: 0, inside: false };
-    this.dragState = { active: false, moved: false, startX: 0, startY: 0, lastX: 0, lastY: 0 };
+    this._touchGazeTimer = null;
+    this.dragState = {
+      active: false,
+      moved: false,
+      pointerId: null,
+      startX: 0,
+      startY: 0,
+      lastX: 0,
+      lastY: 0,
+    };
+    this.activePointers = new Map();
+    this.pinchState = { active: false, lastDist: 0, lastMidX: 0, lastMidY: 0 };
+    this.lastTouchTap = { time: 0, x: 0, y: 0 };
+
+    // Mobile responsive panel state
+    this.mobilePanelOpen = false;
+    this.mobilePanelExpanded = false;
+    this._mobileMQ = window.matchMedia('(max-width: 900px), (max-height: 540px) and (orientation: landscape)');
+    this._landscapeDrawerMQ = window.matchMedia(
+      '(max-width: 900px) and (orientation: landscape), (max-height: 540px) and (orientation: landscape)'
+    );
 
     // FPS counter
     this.lastFrameTime = performance.now();
@@ -728,22 +748,28 @@ class HakimiStudioApp {
     }
   }
 
-  _hitTestHand(mx, my) {
+  _hitTestHand(mx, my, isTouch = false) {
     const dL = Math.hypot(mx - this.rig.joints.handL.x, my - this.rig.joints.handL.y);
     const dR = Math.hypot(mx - this.rig.joints.handR.x, my - this.rig.joints.handR.y);
-    const hitRadius = 78; // generous grab area around palm & wrist
+    const hitRadius = isTouch ? 112 : 78; // larger grab area for fingertips on touch screens
     if (dL <= hitRadius && dL <= dR) return 'L';
     if (dR <= hitRadius) return 'R';
     return null;
   }
 
   _bindEvents() {
-    window.addEventListener('resize', () => {
+    const handleStageResize = () => {
       this.renderer.resize();
       this.particles.resize();
-    });
+    };
+    window.addEventListener('resize', handleStageResize);
+    window.addEventListener('orientationchange', handleStageResize);
+    if (typeof ResizeObserver === 'function' && this.stageEl) {
+      this._stageResizeObserver = new ResizeObserver(handleStageResize);
+      this._stageResizeObserver.observe(this.stageEl);
+    }
 
-    document.querySelectorAll('#view-mode-group .seg-btn').forEach((btn) => {
+    document.querySelectorAll('#view-mode-group .seg-btn, #mobile-view-mode-group .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => this.setViewMode(btn.dataset.view));
     });
 
@@ -751,16 +777,82 @@ class HakimiStudioApp {
       btn.addEventListener('click', () => this.setCameraPreset(btn.dataset.cam));
     });
 
-    document.querySelectorAll('#bg-group .bg-dot').forEach((dot) => {
+    document.querySelectorAll('#bg-group .bg-dot, #mobile-bg-group .bg-dot').forEach((dot) => {
       dot.addEventListener('click', () => this.setBackground(dot.dataset.bg));
     });
+
+    // Mobile drawer / bottom-sheet controls
+    document.getElementById('btn-mobile-panel')?.addEventListener('click', () => {
+      this.setMobilePanelOpen(!this.mobilePanelOpen);
+    });
+    document.getElementById('btn-mobile-panel-close')?.addEventListener('click', (e) => {
+      // Restore focus only on keyboard activation (detail === 0), not touch/mouse tap
+      this.setMobilePanelOpen(false, e.detail === 0);
+    });
+    document.getElementById('sidebar-backdrop')?.addEventListener('click', () => {
+      this.setMobilePanelOpen(false, false);
+    });
+    const toggleSheetExpand = () => {
+      if (!this.mobilePanelOpen) {
+        this.setMobilePanelOpen(true);
+      } else {
+        this.setMobilePanelExpanded(!this.mobilePanelExpanded);
+      }
+    };
+    document.getElementById('btn-mobile-sheet-expand')?.addEventListener('click', toggleSheetExpand);
+    document.getElementById('btn-mobile-sheet-grab')?.addEventListener('click', toggleSheetExpand);
+
+    // Vertical swipe gesture on mobile bottom-sheet header (swipe up = expand, swipe down = half/close)
+    const sheetHeader = document.getElementById('mobile-sheet-header');
+    if (sheetHeader) {
+      let swipeStartY = null;
+      let swipePointerId = null;
+      sheetHeader.addEventListener('pointerdown', (e) => {
+        if (this._landscapeDrawerMQ.matches) return;
+        if (e.target.closest('button')) return;
+        swipeStartY = e.clientY;
+        swipePointerId = e.pointerId;
+      });
+      sheetHeader.addEventListener('pointerup', (e) => {
+        if (swipeStartY === null || e.pointerId !== swipePointerId) return;
+        const dy = e.clientY - swipeStartY;
+        swipeStartY = null;
+        swipePointerId = null;
+        if (dy < -32) {
+          this.setMobilePanelExpanded(true);
+        } else if (dy > 36) {
+          if (this.mobilePanelExpanded) {
+            this.setMobilePanelExpanded(false);
+          } else {
+            this.setMobilePanelOpen(false, false);
+          }
+        }
+      });
+      sheetHeader.addEventListener('pointercancel', () => {
+        swipeStartY = null;
+        swipePointerId = null;
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.mobilePanelOpen && this._mobileMQ.matches) {
+        this.setMobilePanelOpen(false, true);
+      }
+    });
+
+    const syncBreakpoint = () => this._syncMobilePanelState();
+    this._mobileMQ.addEventListener?.('change', syncBreakpoint);
+    this._landscapeDrawerMQ.addEventListener?.('change', syncBreakpoint);
+    this._syncMobilePanelState();
 
     document.querySelectorAll('#sidebar-tabs .tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tab = btn.dataset.tab;
-        document.querySelectorAll('#sidebar-tabs .tab-btn').forEach((b) =>
-          b.classList.toggle('active', b === btn)
-        );
+        document.querySelectorAll('#sidebar-tabs .tab-btn').forEach((b) => {
+          const isActive = b === btn;
+          b.classList.toggle('active', isActive);
+          b.setAttribute('aria-selected', String(isActive));
+        });
         document.querySelectorAll('.tab-pane').forEach((p) =>
           p.classList.toggle('active', p.id === `pane-${tab}`)
         );
@@ -1011,14 +1103,71 @@ class HakimiStudioApp {
       this.physics.triggerBlink();
     });
 
-    // Stage mouse tracking, 2-Bone IK hand dragging, camera pan, wheel zoom, tap-to-pet/wag
+    // Stage mouse/touch tracking, 2-Bone IK hand dragging, camera pan, two-finger pinch zoom, tap-to-pet/wag
+    const clearTouchGazeTimer = () => {
+      if (this._touchGazeTimer) {
+        clearTimeout(this._touchGazeTimer);
+        this._touchGazeTimer = null;
+      }
+    };
+
+    const scheduleTouchGazeReset = () => {
+      clearTouchGazeTimer();
+      this._touchGazeTimer = setTimeout(() => {
+        if (this.activePointers.size === 0 && !this.dragHand) {
+          this.mouseNorm.inside = false;
+        }
+      }, 1200);
+    };
+
     this.stageEl.addEventListener('pointermove', (e) => {
       const rect = this.stageEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      if (this.activePointers.has(e.pointerId)) {
+        this.activePointers.set(e.pointerId, {
+          x: e.clientX,
+          y: e.clientY,
+          type: e.pointerType,
+        });
+      }
+
+      // 0. Active two-finger pinch-to-zoom + two-finger pan
+      if (this.pinchState.active && this.activePointers.size >= 2) {
+        const pts = Array.from(this.activePointers.values());
+        const p1 = pts[0];
+        const p2 = pts[1];
+        const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        const midX = (p1.x + p2.x) * 0.5;
+        const midY = (p1.y + p2.y) * 0.5;
+
+        if (this.pinchState.lastDist > 6 && dist > 6) {
+          const prevMidSx = this.pinchState.lastMidX - rect.left;
+          const prevMidSy = this.pinchState.lastMidY - rect.top;
+          const midSx = midX - rect.left;
+          const midSy = midY - rect.top;
+
+          const mBefore = this.renderer.screenToMaster(prevMidSx, prevMidSy, this.camera);
+          const scaleRatio = dist / this.pinchState.lastDist;
+          this.camera.zoom = Math.min(4.6, Math.max(0.55, this.camera.zoom * scaleRatio));
+          const mAfter = this.renderer.screenToMaster(midSx, midSy, this.camera);
+          this.camera.focusX += mBefore.x - mAfter.x;
+          this.camera.focusY += mBefore.y - mAfter.y;
+          this.cameraAnimating = false;
+        }
+
+        this.pinchState.lastDist = dist;
+        this.pinchState.lastMidX = midX;
+        this.pinchState.lastMidY = midY;
+        return;
+      }
+
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
       this.mouseNorm.x = ((sx / rect.width) - 0.5) * 2;
       this.mouseNorm.y = ((sy / rect.height) - 0.5) * 2;
       this.mouseNorm.inside = true;
+      if (e.pointerType === 'touch') clearTouchGazeTimer();
 
       const m = this.renderer.screenToMaster(sx, sy, this.camera);
 
@@ -1034,15 +1183,16 @@ class HakimiStudioApp {
         return;
       }
 
-      // 2. Active camera pan drag
-      if (this.dragState.active) {
+      // 2. Active single-pointer camera pan drag
+      if (this.dragState.active && e.pointerId === this.dragState.pointerId) {
         const dx = e.clientX - this.dragState.lastX;
         const dy = e.clientY - this.dragState.lastY;
         const totalMove = Math.hypot(
           e.clientX - this.dragState.startX,
           e.clientY - this.dragState.startY
         );
-        if (totalMove > 5) {
+        const moveThreshold = e.pointerType === 'touch' ? 8 : 5;
+        if (totalMove > moveThreshold) {
           this.dragState.moved = true;
           this.stageEl.classList.add('dragging');
           const effZoom = this.renderer.getEffectiveZoom(this.camera);
@@ -1055,17 +1205,21 @@ class HakimiStudioApp {
         return;
       }
 
-      // 3. Hover detection for star-ring hand IK handles
-      this.hoverHand = this._hitTestHand(m.x, m.y);
-      this.stageEl.classList.toggle('hand-hover', Boolean(this.hoverHand));
+      // 3. Hover detection for star-ring hand IK handles (mouse/pen only)
+      if (e.pointerType !== 'touch') {
+        this.hoverHand = this._hitTestHand(m.x, m.y, false);
+        this.stageEl.classList.toggle('hand-hover', Boolean(this.hoverHand));
+      }
     });
 
-    this.stageEl.addEventListener('pointerleave', () => {
+    this.stageEl.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'touch') return;
       this.mouseNorm.inside = false;
       this.hoverHand = null;
       this.stageEl.classList.remove('hand-hover');
       if (!this.dragHand) {
         this.dragState.active = false;
+        this.dragState.pointerId = null;
         this.stageEl.classList.remove('dragging');
       }
     });
@@ -1073,12 +1227,52 @@ class HakimiStudioApp {
     this.stageEl.addEventListener('pointerdown', (e) => {
       if (e.target !== this.glCanvas && e.target !== this.stageEl) return;
       const rect = this.stageEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      this.activePointers.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        type: e.pointerType,
+      });
+
+      try {
+        this.stageEl.setPointerCapture?.(e.pointerId);
+      } catch (_) {
+        // ignore synthetic events without active pointer capture
+      }
+
+      // Second finger down -> switch cleanly to two-finger pinch-to-zoom & pan
+      if (this.activePointers.size >= 2) {
+        if (this.dragHand) {
+          this.activeDragIK[this.dragHand] = null;
+          this.dragHand = null;
+          this.stageEl.classList.remove('hand-dragging');
+        }
+        this.dragState.active = false;
+        this.dragState.moved = true;
+        this.dragState.pointerId = null;
+        this.stageEl.classList.remove('dragging');
+
+        const pts = Array.from(this.activePointers.values());
+        this.pinchState.active = true;
+        this.pinchState.lastDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        this.pinchState.lastMidX = (pts[0].x + pts[1].x) * 0.5;
+        this.pinchState.lastMidY = (pts[0].y + pts[1].y) * 0.5;
+        this.cameraAnimating = false;
+        return;
+      }
+
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
+      this.mouseNorm.x = ((sx / rect.width) - 0.5) * 2;
+      this.mouseNorm.y = ((sy / rect.height) - 0.5) * 2;
+      this.mouseNorm.inside = true;
+      if (e.pointerType === 'touch') clearTouchGazeTimer();
+
       const m = this.renderer.screenToMaster(sx, sy, this.camera);
 
       // Check if grabbing Left or Right hand for 2-Bone IK dragging!
-      const hitHand = this._hitTestHand(m.x, m.y);
+      const hitHand = this._hitTestHand(m.x, m.y, e.pointerType === 'touch');
       if (hitHand) {
         this.dragHand = hitHand;
         this.stageEl.classList.add('hand-dragging');
@@ -1090,20 +1284,43 @@ class HakimiStudioApp {
 
       this.dragState.active = true;
       this.dragState.moved = false;
+      this.dragState.pointerId = e.pointerId;
       this.dragState.startX = e.clientX;
       this.dragState.startY = e.clientY;
       this.dragState.lastX = e.clientX;
       this.dragState.lastY = e.clientY;
     });
 
-    window.addEventListener('pointerup', (e) => {
+    const finishPointer = (e, cancelled = false) => {
+      this.activePointers.delete(e.pointerId);
+      try {
+        if (this.stageEl.hasPointerCapture?.(e.pointerId)) {
+          this.stageEl.releasePointerCapture(e.pointerId);
+        }
+      } catch (_) {
+        // ignore release errors
+      }
+
+      if (e.pointerType === 'touch' && this.activePointers.size === 0) {
+        scheduleTouchGazeReset();
+      }
+
+      if (this.pinchState.active) {
+        if (this.activePointers.size < 2) {
+          this.pinchState.active = false;
+          this.dragState.active = false;
+          this.dragState.pointerId = null;
+        }
+        return;
+      }
+
       // Release Hand IK drag
       if (this.dragHand) {
         const side = this.dragHand;
         const finalSol = this.activeDragIK[side];
         this.dragHand = null;
         this.stageEl.classList.remove('hand-dragging');
-        if (this.settings.pinHandPose && finalSol) {
+        if (!cancelled && this.settings.pinHandPose && finalSol) {
           this.pinnedHands[side] = { ...finalSol };
         } else {
           this.pinnedHands[side] = null;
@@ -1112,9 +1329,10 @@ class HakimiStudioApp {
         return;
       }
 
-      if (!this.dragState.active) return;
-      const wasTap = !this.dragState.moved;
+      if (!this.dragState.active || e.pointerId !== this.dragState.pointerId) return;
+      const wasTap = !cancelled && !this.dragState.moved;
       this.dragState.active = false;
+      this.dragState.pointerId = null;
       this.stageEl.classList.remove('dragging');
 
       if (wasTap) {
@@ -1122,10 +1340,24 @@ class HakimiStudioApp {
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
         if (sx >= 0 && sy >= 0 && sx <= rect.width && sy <= rect.height) {
+          if (e.pointerType === 'touch') {
+            const now = performance.now();
+            const dtTap = now - this.lastTouchTap.time;
+            const distTap = Math.hypot(e.clientX - this.lastTouchTap.x, e.clientY - this.lastTouchTap.y);
+            if (dtTap > 0 && dtTap < 300 && distTap < 30) {
+              this.lastTouchTap.time = 0;
+              this.setCameraPreset('full');
+              return;
+            }
+            this.lastTouchTap = { time: now, x: e.clientX, y: e.clientY };
+          }
           this._handleStageTap(sx, sy);
         }
       }
-    });
+    };
+
+    window.addEventListener('pointerup', (e) => finishPointer(e, false));
+    window.addEventListener('pointercancel', (e) => finishPointer(e, true));
 
     this.stageEl.addEventListener(
       'wheel',
@@ -1141,6 +1373,68 @@ class HakimiStudioApp {
     this.stageEl.addEventListener('dblclick', (e) => {
       if (e.target !== this.glCanvas && e.target !== this.stageEl) return;
       this.setCameraPreset('full');
+    });
+  }
+
+  setMobilePanelOpen(open, restoreFocus = false) {
+    this.mobilePanelOpen = Boolean(open);
+    if (!this.mobilePanelOpen) {
+      this.mobilePanelExpanded = false;
+    }
+    this._syncMobilePanelState();
+    if (!this.mobilePanelOpen && restoreFocus && this._mobileMQ.matches) {
+      document.getElementById('btn-mobile-panel')?.focus();
+    }
+  }
+
+  setMobilePanelExpanded(expanded) {
+    this.mobilePanelExpanded = Boolean(expanded);
+    if (this.mobilePanelExpanded) {
+      this.mobilePanelOpen = true;
+    }
+    this._syncMobilePanelState();
+  }
+
+  _syncMobilePanelState() {
+    const appEl = document.getElementById('app');
+    const toggleBtn = document.getElementById('btn-mobile-panel');
+    const expandBtn = document.getElementById('btn-mobile-sheet-expand');
+    const sidebar = document.getElementById('studio-sidebar');
+    const isMobile = this._mobileMQ.matches;
+    const isLandscapeDrawer = this._landscapeDrawerMQ.matches;
+
+    if (appEl) {
+      appEl.classList.toggle('mobile-panel-open', isMobile && this.mobilePanelOpen);
+      appEl.classList.toggle(
+        'mobile-panel-expanded',
+        isMobile && !isLandscapeDrawer && this.mobilePanelOpen && this.mobilePanelExpanded
+      );
+    }
+
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-expanded', String(isMobile && this.mobilePanelOpen));
+      toggleBtn.setAttribute('aria-label', this.mobilePanelOpen ? '收起控制面板' : '打开控制面板');
+    }
+
+    if (expandBtn) {
+      expandBtn.textContent = this.mobilePanelExpanded ? '⤡' : '⤢';
+      expandBtn.setAttribute('aria-label', this.mobilePanelExpanded ? '恢复半屏面板' : '展开全屏面板');
+    }
+
+    if (sidebar) {
+      if (isLandscapeDrawer && this.mobilePanelOpen) {
+        sidebar.setAttribute('role', 'dialog');
+        sidebar.setAttribute('aria-modal', 'true');
+      } else {
+        sidebar.removeAttribute('role');
+        sidebar.removeAttribute('aria-modal');
+      }
+    }
+
+    // Re-fit WebGL2 canvas during & after layout transition
+    requestAnimationFrame(() => {
+      this.renderer.resize();
+      this.particles.resize();
     });
   }
 
@@ -1196,7 +1490,7 @@ class HakimiStudioApp {
 
   setViewMode(mode) {
     this.viewMode = mode;
-    document.querySelectorAll('#view-mode-group .seg-btn').forEach((b) =>
+    document.querySelectorAll('#view-mode-group .seg-btn, #mobile-view-mode-group .seg-btn').forEach((b) =>
       b.classList.toggle('active', b.dataset.view === mode)
     );
   }
@@ -1215,7 +1509,7 @@ class HakimiStudioApp {
     const appEl = document.getElementById('app');
     appEl.classList.remove('bg-starry', 'bg-gray', 'bg-checker', 'bg-green');
     appEl.classList.add(bgClass);
-    document.querySelectorAll('#bg-group .bg-dot').forEach((d) =>
+    document.querySelectorAll('#bg-group .bg-dot, #mobile-bg-group .bg-dot').forEach((d) =>
       d.classList.toggle('active', d.dataset.bg === bgClass)
     );
   }
@@ -1321,7 +1615,7 @@ class HakimiStudioApp {
     if (camBtn) {
       const isCam = st.status === 'running';
       camBtn.classList.toggle('stopping', isCam);
-      camBtn.textContent = isCam ? '⏹ 停止摄像头' : st.status === 'loading' ? '⏳ 加载中...' : '📹 开启摄像头面捕';
+      camBtn.textContent = isCam ? '⏹ 停止摄像头' : st.status === 'loading' ? '⏳ 首次加载较慢，请稍等...' : '📹 开启摄像头面捕';
     }
     if (demoBtn) {
       const isSim = st.status === 'simulating';
@@ -1353,7 +1647,7 @@ class HakimiStudioApp {
     const poseSub = document.getElementById('track-pose-sub');
     if (poseSub) {
       if (st.poseLoading) {
-        poseSub.textContent = '正在加载本地 Pose 模型 (5.5MB)...';
+        poseSub.textContent = '首次加载本地 Pose 模型 (5.5MB) 较慢，请稍等...';
       } else if (!st.poseAssistEnabled) {
         poseSub.textContent = '已关闭 · 仅使用纯手部 21 点模型';
       } else if (active && st.stats?.poseDetected) {
