@@ -1,0 +1,52 @@
+server {
+    listen ${PORT};
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Compress JS, CSS, JSON, and WASM payloads for faster initial load
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_vary on;
+    gzip_types
+        text/plain
+        text/css
+        text/javascript
+        application/javascript
+        application/json
+        application/wasm
+        application/octet-stream;
+
+    # Security & same-origin webcam permission headers (inherited by all locations)
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Permissions-Policy "camera=(self)" always;
+
+    # Cloud Run health check
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Redirect root URL directly into Hakimi Live2D Studio
+    location = / {
+        return 302 /studio/;
+    }
+
+    # Cache static MediaPipe models, WASM, and Live2D PNG textures
+    location /studio/vendor/ {
+        expires 1d;
+    }
+
+    location /assets/ {
+        expires 1d;
+    }
+
+    location /studio/ {
+        expires 5m;
+        try_files $uri $uri/ =404;
+    }
+}

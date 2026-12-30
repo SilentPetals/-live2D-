@@ -44,10 +44,16 @@ python live2d_hakimi/scripts/fetch_stage4_vendor.py
 - **双轨手部与平滑肩袖**：三段式手臂 + 贝塞尔肩部连续蒙皮，支持 10 套手势精灵切换及正反手独立五指绑定。
 - **本地离线面捕**：基于 `@mediapipe/tasks-vision`（478 点人脸 + 52 ARKit Blendshapes，可选手部与上半身骨架融合）搭配 `1€ Filter` 低延迟防抖。
 
+## 云端部署（Antigravity Apps / Cloud Run）
+
+仓库根目录已内置精简的多阶段 `Dockerfile`（构建时自动执行 `fetch_stage4_vendor.py` 拉取离线模型，并剔除 `raw/` 与 `preview/`，以 Nginx 监听 `$PORT` 并自动将 `/` 重定向至 `/studio/`）。在 Antigravity **Remote** 会话中关联本仓库后，直接让智能体按 `Dockerfile` 部署到 **Antigravity Apps (Cloud Run)** 即可获得带 HTTPS 的公网访问地址。
+
 ## 目录结构
 
 ```text
 .
+├── Dockerfile                 # Cloud Run / Antigravity Apps 多阶段静态镜像
+├── deploy/nginx.conf.template # Nginx 端口模板、gzip 压缩与路由配置
 ├── start.bat                  # Windows 无窗口一键启动
 ├── shutdown.bat               # Windows 一键停止本地服务
 ├── live2d_hakimi/
