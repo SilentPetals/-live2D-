@@ -75,9 +75,45 @@ const PARAM_SLIDER_DEFS = [
 ];
 
 const AUTO_GESTURE_CYCLE = ['idle', 'wave', 'cheek', 'cheer', 'hips', 'shy'];
+const TAB_ORDER = ['studio', 'hands', 'params', 'parts'];
+
+const VIEW_MODE_LABELS = {
+  stage: { text: '舞台预览', tone: 'primary' },
+  mesh: { text: '网格视图 · Mesh', tone: 'gold' },
+  wireframe: { text: '纯线框视图', tone: 'gold' },
+};
+
+const CAMERA_TOAST_LABELS = {
+  full: '全身镜头',
+  half: '半身镜头',
+  face: '面部特写',
+};
+
+const BG_TOAST_LABELS = {
+  'bg-starry': '星空夜幕背景',
+  'bg-gray': '中性灰影棚背景',
+  'bg-checker': '透明棋盘格背景',
+  'bg-green': '直播绿幕背景',
+};
+
+const DRIVER_MODE_LABELS = {
+  mouse: { text: '鼠标 / 触控', tone: 'primary' },
+  tracking: { text: '摄像头面捕', tone: 'emerald' },
+  auto: { text: '自动演示', tone: 'gold' },
+  manual: { text: '手动参数', tone: 'rose' },
+};
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
+}
+
+function syncRangeFill(input) {
+  if (!input) return;
+  const min = parseFloat(input.min || '0');
+  const max = parseFloat(input.max || '100');
+  const val = parseFloat(input.value || '0');
+  const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+  input.style.setProperty('--range-pct', `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`);
 }
 
 function loadImage(url) {
@@ -104,7 +140,12 @@ class HakimiStudioApp {
 
     // State
     this.viewMode = 'stage'; // 'stage' | 'mesh' | 'wireframe'
+    this.viewBlend = { textureOpacity: 1.0, wireframeOpacity: 0.0 };
     this.driverMode = 'mouse'; // 'mouse' | 'auto' | 'manual' | 'tracking'
+    this.activeTab = 'studio';
+    this._lastHandTrackModeRendered = 'sprite';
+    this._booted = false;
+    this._toastTimer = null;
     this.currentExpr = 'neutral';
     this.currentGesture = 'idle';
     this.highlightLayerId = null;
@@ -156,13 +197,14 @@ class HakimiStudioApp {
     this.pinchState = { active: false, lastDist: 0, lastMidX: 0, lastMidY: 0 };
     this.lastTouchTap = { time: 0, x: 0, y: 0 };
 
-    // Mobile responsive panel state
+    // Mobile responsive panel & reduced-motion queries
     this.mobilePanelOpen = false;
     this.mobilePanelExpanded = false;
     this._mobileMQ = window.matchMedia('(max-width: 900px), (max-height: 540px) and (orientation: landscape)');
     this._landscapeDrawerMQ = window.matchMedia(
       '(max-width: 900px) and (orientation: landscape), (max-height: 540px) and (orientation: landscape)'
     );
+    this._reducedMotionMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     // FPS counter
     this.lastFrameTime = performance.now();
@@ -245,7 +287,10 @@ class HakimiStudioApp {
     const setSlider = (sliderId, valId, val, fmt) => {
       const sl = document.getElementById(sliderId);
       const sp = document.getElementById(valId);
-      if (sl) sl.value = val;
+      if (sl) {
+        sl.value = val;
+        syncRangeFill(sl);
+      }
       if (sp) sp.textContent = fmt(val);
     };
 
@@ -293,9 +338,16 @@ class HakimiStudioApp {
     this._bindEvents();
     this._loadTrackingSettings();
 
+    const appEl = document.getElementById('app');
     const loadingFill = document.getElementById('loading-bar-fill');
     const loadingMeta = document.getElementById('loading-meta');
+    const loadingPct = document.getElementById('loading-pct');
+    const loadingStatus = document.getElementById('loading-status');
     const loadingOverlay = document.getElementById('loading-overlay');
+
+    // Keep collapsed tracking shell inert until opened
+    const trackPanel = document.getElementById('tracking-panel');
+    if (trackPanel) trackPanel.inert = this.driverMode !== 'tracking';
 
     try {
       const cacheBust = `?v=${Date.now()}`;
@@ -322,11 +374,20 @@ class HakimiStudioApp {
 
       let loaded = 0;
       const total = LAYER_SPECS.length + spriteEntries.length + rig5Parts.length;
+      if (loadingMeta) loadingMeta.textContent = `0 / ${total}`;
       const onLoaded = (label) => {
         loaded++;
         const pct = Math.round((loaded / total) * 100);
-        loadingFill.style.width = `${pct}%`;
-        loadingMeta.textContent = `${loaded} / ${total} (${label})`;
+        if (loadingFill) loadingFill.style.width = `${pct}%`;
+        if (loadingPct) loadingPct.textContent = `${pct}%`;
+        if (loadingMeta) loadingMeta.textContent = `${loaded} / ${total} · ${label}`;
+        if (loadingStatus) {
+          if (pct >= 98) {
+            loadingStatus.textContent = '正在初始化 WebGL2 实时变形管线…';
+          } else if (loaded > LAYER_SPECS.length) {
+            loadingStatus.textContent = '正在装载手部差分与五指关节素材…';
+          }
+        }
       };
 
       const [images, spriteImages, rig5Images] = await Promise.all([
@@ -459,7 +520,6 @@ class HakimiStudioApp {
 
       this._buildPartsList();
       this._syncHandUI();
-      loadingOverlay.classList.add('hidden');
 
       // Clean external API (Stage 4 Face + 21-Keypoint Hand Tracking & scripting)
       window.hakimiStudio = {
@@ -512,11 +572,47 @@ class HakimiStudioApp {
         handStates: this.handStates,
       };
 
+      // Start render loop immediately so WebGL2 canvas paints before curtain lifts
+      const reduceMotion = this._reducedMotionMQ.matches;
+      if (!reduceMotion) {
+        this.camera = {
+          ...CAMERA_PRESETS.full,
+          zoom: CAMERA_PRESETS.full.zoom * 0.91,
+          focusY: CAMERA_PRESETS.full.focusY + 24,
+        };
+        this.targetCamera = { ...CAMERA_PRESETS.full };
+      }
       this.lastFrameTime = performance.now();
       requestAnimationFrame((t) => this._tick(t));
+
+      if (loadingStatus) loadingStatus.textContent = '舞台已就绪';
+      if (loadingPct) loadingPct.textContent = '100%';
+
+      const revealDelay = reduceMotion ? 20 : 120;
+      setTimeout(() => {
+        if (loadingOverlay) {
+          loadingOverlay.classList.add('is-hidden');
+          loadingOverlay.setAttribute('aria-hidden', 'true');
+        }
+        if (appEl) {
+          appEl.classList.remove('is-loading');
+          appEl.classList.add('is-ready', 'is-entering');
+        }
+        if (!reduceMotion) {
+          this.cameraAnimating = true;
+          if (this.settings.starParticles) {
+            this.particles.spawnBurst(576, 360, 12);
+          }
+        }
+        this._booted = true;
+        setTimeout(() => {
+          appEl?.classList.remove('is-entering');
+        }, 840);
+      }, revealDelay);
     } catch (err) {
       console.error(err);
-      loadingMeta.textContent = `加载失败: ${err.message}`;
+      if (loadingStatus) loadingStatus.textContent = '资源装载失败';
+      if (loadingMeta) loadingMeta.textContent = `错误: ${err.message}`;
     }
   }
 
@@ -526,9 +622,11 @@ class HakimiStudioApp {
     exprGrid.innerHTML = '';
     for (const [id, expr] of Object.entries(EXPRESSIONS)) {
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = `expr-btn${id === this.currentExpr ? ' active' : ''}`;
       btn.dataset.expr = id;
-      btn.innerHTML = `<span class="expr-icon">${expr.icon}</span><span>${expr.name}</span>`;
+      btn.setAttribute('aria-pressed', String(id === this.currentExpr));
+      btn.innerHTML = `<span class="expr-icon" aria-hidden="true">${expr.icon}</span><span>${expr.name}</span>`;
       btn.addEventListener('click', () => this.setExpression(id));
       exprGrid.appendChild(btn);
     }
@@ -538,9 +636,11 @@ class HakimiStudioApp {
     gestureGrid.innerHTML = '';
     for (const [id, g] of Object.entries(GESTURES)) {
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = `gesture-btn${id === this.currentGesture ? ' active' : ''}`;
       btn.dataset.gesture = id;
-      btn.innerHTML = `<span class="g-icon">${g.icon}</span><span>${g.name}</span>`;
+      btn.setAttribute('aria-pressed', String(id === this.currentGesture));
+      btn.innerHTML = `<span class="g-icon" aria-hidden="true">${g.icon}</span><span>${g.name}</span>`;
       btn.addEventListener('click', () => this.setGesture(id));
       gestureGrid.appendChild(btn);
     }
@@ -561,26 +661,31 @@ class HakimiStudioApp {
       `;
       const input = item.querySelector('input');
       const valSpan = item.querySelector('.slider-val');
+      syncRangeFill(input);
       input.addEventListener('input', () => {
         const v = parseFloat(input.value);
         this.settings[def.key] = v;
         valSpan.textContent = v.toFixed(2);
+        syncRangeFill(input);
       });
       this.physicsSliderEls[def.key] = { input, valSpan };
       physContainer.appendChild(item);
     }
 
-    // 4. Feature toggles
+    // 4. Feature toggles (accessible button elements)
     const toggleContainer = document.getElementById('feature-toggles');
     toggleContainer.innerHTML = '';
     for (const def of FEATURE_TOGGLE_DEFS) {
-      const chip = document.createElement('div');
+      const chip = document.createElement('button');
+      chip.type = 'button';
       chip.className = `toggle-chip${this.settings[def.key] ? ' on' : ''}`;
       chip.dataset.toggle = def.key;
-      chip.innerHTML = `<span>${def.label}</span><span class="toggle-dot"></span>`;
+      chip.setAttribute('aria-pressed', String(Boolean(this.settings[def.key])));
+      chip.innerHTML = `<span>${def.label}</span><span class="toggle-dot" aria-hidden="true"></span>`;
       chip.addEventListener('click', () => {
         this.settings[def.key] = !this.settings[def.key];
         chip.classList.toggle('on', this.settings[def.key]);
+        chip.setAttribute('aria-pressed', String(Boolean(this.settings[def.key])));
         if (def.key === 'pinHandPose' && !this.settings.pinHandPose) {
           this.pinnedHands.L = null;
           this.pinnedHands.R = null;
@@ -607,6 +712,7 @@ class HakimiStudioApp {
       `;
       const input = item.querySelector('input');
       const valSpan = item.querySelector('.slider-val');
+      syncRangeFill(input);
       input.addEventListener('input', () => {
         if (this.driverMode !== 'manual') {
           Object.assign(this.manualParams, this.params);
@@ -615,6 +721,7 @@ class HakimiStudioApp {
         const v = parseFloat(input.value);
         this.manualParams[def.key] = v;
         valSpan.textContent = `${v.toFixed(def.step >= 0.5 ? 1 : 2)}${unit}`;
+        syncRangeFill(input);
         if (def.key === 'breath') {
           this.settings.autoBreath = false;
         }
@@ -629,9 +736,10 @@ class HakimiStudioApp {
       hsGrid.innerHTML = '';
       for (const s of HAND_SPRITE_SIGNS) {
         const btn = document.createElement('button');
+        btn.type = 'button';
         btn.className = 'handsign-btn';
         btn.dataset.sign = s.id;
-        btn.innerHTML = `<span class="hs-icon">${s.icon}</span><span>${s.label}</span>`;
+        btn.innerHTML = `<span class="hs-icon" aria-hidden="true">${s.icon}</span><span>${s.label}</span>`;
         btn.addEventListener('click', () => {
           this.setHandMode(this.activeHandTarget, 'sprite');
           this.setHandSign(this.activeHandTarget, s.id);
@@ -646,9 +754,10 @@ class HakimiStudioApp {
       fpGrid.innerHTML = '';
       for (const p of FINGER_PRESETS) {
         const btn = document.createElement('button');
+        btn.type = 'button';
         btn.className = 'fpreset-btn';
         btn.dataset.fpreset = p.id;
-        btn.innerHTML = `<span class="fp-icon">${p.icon}</span><span>${p.label}</span>`;
+        btn.innerHTML = `<span class="fp-icon" aria-hidden="true">${p.icon}</span><span>${p.label}</span>`;
         btn.addEventListener('click', () => {
           this.setHandMode(this.activeHandTarget, 'rig5');
           this.applyFingerPreset(this.activeHandTarget, p.id);
@@ -673,9 +782,11 @@ class HakimiStudioApp {
         `;
         const input = item.querySelector('input');
         const valSpan = item.querySelector('.slider-val');
+        syncRangeFill(input);
         input.addEventListener('input', () => {
           const v = parseFloat(input.value);
           valSpan.textContent = `${Math.round(v * 100)}%`;
+          syncRangeFill(input);
           this.setHandMode(this.activeHandTarget, 'rig5');
           this.setFingerState(this.activeHandTarget, { [fk]: v });
         });
@@ -695,9 +806,11 @@ class HakimiStudioApp {
       `;
       const spInput = spItem.querySelector('input');
       const spSpan = spItem.querySelector('.slider-val');
+      syncRangeFill(spInput);
       spInput.addEventListener('input', () => {
         const v = parseFloat(spInput.value);
         spSpan.textContent = v.toFixed(2);
+        syncRangeFill(spInput);
         this.setHandMode(this.activeHandTarget, 'rig5');
         this.setFingerState(this.activeHandTarget, { spread: v });
       });
@@ -845,19 +958,24 @@ class HakimiStudioApp {
     this._landscapeDrawerMQ.addEventListener?.('change', syncBreakpoint);
     this._syncMobilePanelState();
 
-    document.querySelectorAll('#sidebar-tabs .tab-btn').forEach((btn) => {
+    const tabList = document.getElementById('sidebar-tabs');
+    const tabBtns = Array.from(document.querySelectorAll('#sidebar-tabs .tab-btn'));
+    tabBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
-        const tab = btn.dataset.tab;
-        document.querySelectorAll('#sidebar-tabs .tab-btn').forEach((b) => {
-          const isActive = b === btn;
-          b.classList.toggle('active', isActive);
-          b.setAttribute('aria-selected', String(isActive));
-        });
-        document.querySelectorAll('.tab-pane').forEach((p) =>
-          p.classList.toggle('active', p.id === `pane-${tab}`)
-        );
-        if (tab !== 'parts') this.highlightLayerId = null;
+        this._switchTab(btn.dataset.tab, false);
       });
+    });
+    tabList?.addEventListener('keydown', (e) => {
+      const idx = tabBtns.indexOf(document.activeElement);
+      if (idx < 0) return;
+      let next = idx;
+      if (e.key === 'ArrowRight') next = (idx + 1) % tabBtns.length;
+      else if (e.key === 'ArrowLeft') next = (idx - 1 + tabBtns.length) % tabBtns.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = tabBtns.length - 1;
+      else return;
+      e.preventDefault();
+      this._switchTab(tabBtns[next].dataset.tab, true);
     });
 
     document.querySelectorAll('#driver-mode-group .mode-btn').forEach((btn) => {
@@ -943,6 +1061,7 @@ class HakimiStudioApp {
 
     document.getElementById('slider-track-blink')?.addEventListener('input', (e) => {
       const v = parseFloat(e.target.value);
+      syncRangeFill(e.target);
       this.tracker.setBlinkSensitivity(v);
       const valEl = document.getElementById('val-track-blink');
       if (valEl) valEl.textContent = `${v.toFixed(2)}x`;
@@ -951,6 +1070,7 @@ class HakimiStudioApp {
 
     document.getElementById('slider-hand-lift')?.addEventListener('input', (e) => {
       const v = parseFloat(e.target.value);
+      syncRangeFill(e.target);
       this.tracker.setHandLiftOffset(v);
       const valEl = document.getElementById('val-hand-lift');
       if (valEl) valEl.textContent = `${v >= 0 ? '+' : ''}${Math.round(v)}`;
@@ -959,6 +1079,7 @@ class HakimiStudioApp {
 
     document.getElementById('slider-hand-gain')?.addEventListener('input', (e) => {
       const v = parseFloat(e.target.value);
+      syncRangeFill(e.target);
       this.tracker.setHandRangeGain(v);
       const valEl = document.getElementById('val-hand-gain');
       if (valEl) valEl.textContent = `${v.toFixed(2)}x`;
@@ -986,6 +1107,7 @@ class HakimiStudioApp {
 
     document.getElementById('slider-track-smooth')?.addEventListener('input', (e) => {
       const v = parseFloat(e.target.value);
+      syncRangeFill(e.target);
       this.tracker.setSmoothing(v);
       const valEl = document.getElementById('val-track-smooth');
       if (valEl) valEl.textContent = v.toFixed(2);
@@ -994,6 +1116,7 @@ class HakimiStudioApp {
 
     document.getElementById('slider-track-sens')?.addEventListener('input', (e) => {
       const v = parseFloat(e.target.value);
+      syncRangeFill(e.target);
       this.tracker.setSensitivity(v);
       const valEl = document.getElementById('val-track-sens');
       if (valEl) valEl.textContent = `${v.toFixed(2)}x`;
@@ -1011,9 +1134,12 @@ class HakimiStudioApp {
       for (const [k, el] of Object.entries(this.physicsSliderEls)) {
         el.input.value = this.settings[k];
         el.valSpan.textContent = this.settings[k].toFixed(2);
+        syncRangeFill(el.input);
       }
       for (const [k, chip] of Object.entries(this.toggleChipEls)) {
-        chip.classList.toggle('on', Boolean(this.settings[k]));
+        const on = Boolean(this.settings[k]);
+        chip.classList.toggle('on', on);
+        chip.setAttribute('aria-pressed', String(on));
       }
     });
 
@@ -1488,11 +1614,67 @@ class HakimiStudioApp {
     }
   }
 
+  _showStageToast(label, tone = 'primary') {
+    if (!this._booted || !label) return;
+    const toast = document.getElementById('stage-toast');
+    const labelEl = document.getElementById('stage-toast-label');
+    if (!toast || !labelEl) return;
+    toast.dataset.tone = tone;
+    labelEl.textContent = label;
+    toast.classList.add('visible');
+    if (this._toastTimer) clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => {
+      toast.classList.remove('visible');
+      this._toastTimer = null;
+    }, 1350);
+  }
+
+  _switchTab(tab, focusTab = false) {
+    if (!TAB_ORDER.includes(tab)) return;
+    const prevIdx = TAB_ORDER.indexOf(this.activeTab);
+    const nextIdx = TAB_ORDER.indexOf(tab);
+    const changed = tab !== this.activeTab;
+    const dir = nextIdx >= prevIdx ? 'forward' : 'backward';
+    this.activeTab = tab;
+
+    document.querySelectorAll('#sidebar-tabs .tab-btn').forEach((b) => {
+      const isActive = b.dataset.tab === tab;
+      b.classList.toggle('active', isActive);
+      b.setAttribute('aria-selected', String(isActive));
+      b.tabIndex = isActive ? 0 : -1;
+      if (isActive && focusTab) b.focus();
+    });
+
+    document.querySelectorAll('.tab-pane').forEach((p) => {
+      const isActive = p.id === `pane-${tab}`;
+      p.classList.toggle('active', isActive);
+      p.hidden = !isActive;
+      p.classList.remove('is-switching');
+      if (isActive && changed) {
+        p.dataset.switchDir = dir;
+        // Force reflow so directional slide replays cleanly on rapid tab switches
+        void p.offsetWidth;
+        p.classList.add('is-switching');
+        const clearAnim = () => p.classList.remove('is-switching');
+        p.addEventListener('animationend', clearAnim, { once: true });
+        setTimeout(clearAnim, 360);
+      }
+    });
+
+    if (tab !== 'parts') this.highlightLayerId = null;
+  }
+
   setViewMode(mode) {
+    const changed = this.viewMode !== mode;
     this.viewMode = mode;
-    document.querySelectorAll('#view-mode-group .seg-btn, #mobile-view-mode-group .seg-btn').forEach((b) =>
-      b.classList.toggle('active', b.dataset.view === mode)
-    );
+    document.querySelectorAll('#view-mode-group .seg-btn, #mobile-view-mode-group .seg-btn').forEach((b) => {
+      const isActive = b.dataset.view === mode;
+      b.classList.toggle('active', isActive);
+      b.setAttribute('aria-pressed', String(isActive));
+    });
+    if (changed && VIEW_MODE_LABELS[mode]) {
+      this._showStageToast(VIEW_MODE_LABELS[mode].text, VIEW_MODE_LABELS[mode].tone);
+    }
   }
 
   setCameraPreset(presetId) {
@@ -1500,18 +1682,32 @@ class HakimiStudioApp {
     if (!preset) return;
     this.targetCamera = { ...preset };
     this.cameraAnimating = true;
-    document.querySelectorAll('#camera-group .seg-btn').forEach((b) =>
-      b.classList.toggle('active', b.dataset.cam === presetId)
-    );
+    document.querySelectorAll('#camera-group .seg-btn').forEach((b) => {
+      const isActive = b.dataset.cam === presetId;
+      b.classList.toggle('active', isActive);
+      b.setAttribute('aria-pressed', String(isActive));
+    });
+    if (CAMERA_TOAST_LABELS[presetId]) {
+      this._showStageToast(CAMERA_TOAST_LABELS[presetId], 'primary');
+    }
   }
 
   setBackground(bgClass) {
     const appEl = document.getElementById('app');
+    const changed = !appEl.classList.contains(bgClass);
     appEl.classList.remove('bg-starry', 'bg-gray', 'bg-checker', 'bg-green');
     appEl.classList.add(bgClass);
-    document.querySelectorAll('#bg-group .bg-dot, #mobile-bg-group .bg-dot').forEach((d) =>
-      d.classList.toggle('active', d.dataset.bg === bgClass)
-    );
+    document.querySelectorAll('.stage-bg-layer').forEach((layer) => {
+      layer.classList.toggle('active', layer.dataset.bgLayer === bgClass);
+    });
+    document.querySelectorAll('#bg-group .bg-dot, #mobile-bg-group .bg-dot').forEach((d) => {
+      const isActive = d.dataset.bg === bgClass;
+      d.classList.toggle('active', isActive);
+      d.setAttribute('aria-pressed', String(isActive));
+    });
+    if (changed && BG_TOAST_LABELS[bgClass]) {
+      this._showStageToast(BG_TOAST_LABELS[bgClass], 'primary');
+    }
   }
 
   setDriverMode(mode) {
@@ -1520,14 +1716,27 @@ class HakimiStudioApp {
     document.querySelectorAll('#driver-mode-group .mode-btn').forEach((b) =>
       b.classList.toggle('active', b.dataset.driver === mode)
     );
+    const metaEl = document.getElementById('driver-mode-meta');
+    if (metaEl && DRIVER_MODE_LABELS[mode]) {
+      metaEl.textContent = DRIVER_MODE_LABELS[mode].text;
+    }
+
     const panel = document.getElementById('tracking-panel');
-    if (panel) panel.classList.toggle('hidden', mode !== 'tracking');
+    if (panel) {
+      const isTracking = mode === 'tracking';
+      panel.classList.toggle('is-open', isTracking);
+      panel.setAttribute('aria-hidden', String(!isTracking));
+      panel.inert = !isTracking;
+    }
 
     // Privacy guarantee: leaving tracking mode immediately stops webcam hardware tracks!
     if (prev === 'tracking' && mode !== 'tracking' && (this.tracker.running || this.tracker.simulating)) {
       this.tracker.stop();
     }
     this._syncDockVisibility();
+    if (prev !== mode && DRIVER_MODE_LABELS[mode]) {
+      this._showStageToast(`已切换 · ${DRIVER_MODE_LABELS[mode].text}`, DRIVER_MODE_LABELS[mode].tone);
+    }
   }
 
   setHideTrackingDock(hide) {
@@ -1623,10 +1832,15 @@ class HakimiStudioApp {
       demoBtn.textContent = isSim ? '⏹ 停止模拟' : '🧪 模拟体验';
     }
     if (handBtn) {
-      handBtn.classList.toggle('on', Boolean(st.handTrackingEnabled));
+      const enabled = Boolean(st.handTrackingEnabled);
+      handBtn.classList.toggle('on', enabled);
+      handBtn.setAttribute('aria-expanded', String(enabled));
     }
     if (handModeWrap) {
-      handModeWrap.classList.toggle('hidden', !st.handTrackingEnabled);
+      const enabled = Boolean(st.handTrackingEnabled);
+      handModeWrap.classList.toggle('is-open', enabled);
+      handModeWrap.setAttribute('aria-hidden', String(!enabled));
+      handModeWrap.inert = !enabled;
     }
 
     // Stage 4.1 / 4.2 Glasses / Wink / Pose 1B / Wide FOV / Closed-Eye Calibration / Camera Picker UI sync
@@ -1718,7 +1932,7 @@ class HakimiStudioApp {
     }
     this._syncDockVisibility();
     if (this.telemetry.wireframeWrap) {
-      this.telemetry.wireframeWrap.classList.toggle('hidden', !active);
+      this.telemetry.wireframeWrap.classList.toggle('is-open', active);
     }
     if (this.telemetry.dockDot) {
       this.telemetry.dockDot.className =
@@ -1740,7 +1954,7 @@ class HakimiStudioApp {
           ? `LIVE · ${st.delegate}`
           : st.status === 'simulating'
           ? 'SIM · 478PT'
-          : '本地离线面捕';
+          : '本地离线';
     }
   }
 
@@ -1822,8 +2036,22 @@ class HakimiStudioApp {
     const sprSec = document.getElementById('section-track-sprite');
     const r5Sec = document.getElementById('section-track-rig5');
     if (sprSec && r5Sec) {
-      sprSec.classList.toggle('hidden', st.mode !== 'sprite');
-      r5Sec.classList.toggle('hidden', st.mode !== 'rig5');
+      const modeChanged = this._booted && this._lastHandTrackModeRendered !== st.mode;
+      this._lastHandTrackModeRendered = st.mode;
+      const isSprite = st.mode === 'sprite';
+      sprSec.hidden = !isSprite;
+      sprSec.classList.toggle('active', isSprite);
+      r5Sec.hidden = isSprite;
+      r5Sec.classList.toggle('active', !isSprite);
+      if (modeChanged) {
+        const target = isSprite ? sprSec : r5Sec;
+        target.classList.remove('is-switching');
+        void target.offsetWidth;
+        target.classList.add('is-switching');
+        const clearSub = () => target.classList.remove('is-switching');
+        target.addEventListener('animationend', clearSub, { once: true });
+        setTimeout(clearSub, 300);
+      }
     }
 
     for (const [sid, btn] of Object.entries(this.handSignBtns)) {
@@ -1836,10 +2064,12 @@ class HakimiStudioApp {
       const v = st.curls[fk] ?? 0;
       el.input.value = v;
       el.valSpan.textContent = `${Math.round(v * 100)}%`;
+      syncRangeFill(el.input);
     }
     if (this.fingerSliderEls.spread) {
       this.fingerSliderEls.spread.input.value = st.spread ?? 0;
       this.fingerSliderEls.spread.valSpan.textContent = (st.spread ?? 0).toFixed(2);
+      syncRangeFill(this.fingerSliderEls.spread.input);
     }
   }
 
@@ -1849,9 +2079,12 @@ class HakimiStudioApp {
     this.currentGesture = gestureId;
     this.pinnedHands.L = null;
     this.pinnedHands.R = null;
-    document.querySelectorAll('#gesture-grid .gesture-btn').forEach((b) =>
-      b.classList.toggle('active', b.dataset.gesture === gestureId)
-    );
+    document.querySelectorAll('#gesture-grid .gesture-btn').forEach((b) => {
+      const isActive = b.dataset.gesture === gestureId;
+      b.classList.toggle('active', isActive);
+      b.setAttribute('aria-pressed', String(isActive));
+    });
+    document.getElementById('btn-wave')?.classList.toggle('is-active', gestureId === 'wave');
     // Sync Track-1 hand signs automatically when in sprite mode (never overwrites user's Track-2 5-finger mode!)
     if (syncHandSigns) {
       if (g.handL && this.targetHandStates.L.mode === 'sprite') {
@@ -1874,9 +2107,11 @@ class HakimiStudioApp {
   setExpression(exprId) {
     if (!EXPRESSIONS[exprId]) return;
     this.currentExpr = exprId;
-    document.querySelectorAll('#expr-grid .expr-btn').forEach((b) =>
-      b.classList.toggle('active', b.dataset.expr === exprId)
-    );
+    document.querySelectorAll('#expr-grid .expr-btn').forEach((b) => {
+      const isActive = b.dataset.expr === exprId;
+      b.classList.toggle('active', isActive);
+      b.setAttribute('aria-pressed', String(isActive));
+    });
     if (exprId === 'happy' || exprId === 'wink') {
       this.physics.triggerEarTwitch('both', 0.9);
       this.physics.triggerTailWag(0.8);
@@ -1899,6 +2134,7 @@ class HakimiStudioApp {
       const v = src[key] ?? 0;
       input.value = v;
       valSpan.textContent = `${v.toFixed(def.step >= 0.5 ? 1 : 2)}${def.unit || ''}`;
+      syncRangeFill(input);
     }
   }
 
@@ -2119,10 +2355,24 @@ class HakimiStudioApp {
       pinnedHands: this.pinnedHands,
     });
 
+    // Smoothly crossfade WebGL2 illustration & mesh wireframe on view-mode changes
+    const targetTex = this.viewMode === 'wireframe' ? 0.0 : 1.0;
+    const targetWire = this.viewMode === 'wireframe' ? 1.0 : this.viewMode === 'mesh' ? 0.72 : 0.0;
+    const blendRate = this._reducedMotionMQ.matches ? 1.0 : 1 - Math.exp(-dt * 14.5);
+    this.viewBlend.textureOpacity = lerp(this.viewBlend.textureOpacity, targetTex, blendRate);
+    this.viewBlend.wireframeOpacity = lerp(this.viewBlend.wireframeOpacity, targetWire, blendRate);
+    if (Math.abs(this.viewBlend.textureOpacity - targetTex) < 0.004) {
+      this.viewBlend.textureOpacity = targetTex;
+    }
+    if (Math.abs(this.viewBlend.wireframeOpacity - targetWire) < 0.004) {
+      this.viewBlend.wireframeOpacity = targetWire;
+    }
+
     this.renderer.render(this.camera, {
-      showWireframe: this.viewMode === 'mesh' || this.viewMode === 'wireframe',
-      wireframeOnly: this.viewMode === 'wireframe',
-      wireframeOpacity: this.viewMode === 'wireframe' ? 1.0 : 0.72,
+      showWireframe: this.viewBlend.wireframeOpacity > 0.004,
+      wireframeOnly: this.viewBlend.textureOpacity <= 0.004,
+      wireframeOpacity: this.viewBlend.wireframeOpacity,
+      textureOpacity: this.viewBlend.textureOpacity,
       highlightLayerId: this.highlightLayerId,
       boneLines: this.rig.boneLines,
     });

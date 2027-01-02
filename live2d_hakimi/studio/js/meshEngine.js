@@ -434,6 +434,7 @@ export class WebGLMeshRenderer {
       showWireframe = false,
       wireframeOnly = false,
       wireframeOpacity = 1.0,
+      textureOpacity = 1.0,
       highlightLayerId = null,
       boneLines = null,
     } = options;
@@ -452,7 +453,7 @@ export class WebGLMeshRenderer {
     gl.disable(gl.STENCIL_TEST);
 
     // 1. Textured deformable layers pass
-    if (!wireframeOnly) {
+    if (!wireframeOnly && textureOpacity > 0.002) {
       gl.useProgram(this.texProg);
       gl.uniform2f(this.uTex.viewport, this.cssWidth, this.cssHeight);
       gl.uniform2f(this.uTex.focus, camera.focusX, camera.focusY);
@@ -491,7 +492,7 @@ export class WebGLMeshRenderer {
         const dimFactor =
           highlightLayerId && !isMatchHighlight ? 0.32 : 1.0;
 
-        gl.uniform1f(this.uTex.opacity, layer.opacity * dimFactor);
+        gl.uniform1f(this.uTex.opacity, layer.opacity * dimFactor * textureOpacity);
         gl.uniform1f(this.uTex.alphaDiscard, alphaDiscard);
         gl.uniform3f(
           this.uTex.tint,
@@ -514,7 +515,7 @@ export class WebGLMeshRenderer {
     }
 
     // 2. Real-time Wireframe Mesh Overlay (and optional highlight outline)
-    if (showWireframe || highlightLayerId) {
+    if ((showWireframe && wireframeOpacity > 0.004) || highlightLayerId) {
       gl.useProgram(this.lineProg);
       gl.uniform2f(this.uLine.viewport, this.cssWidth, this.cssHeight);
       gl.uniform2f(this.uLine.focus, camera.focusX, camera.focusY);
@@ -525,7 +526,7 @@ export class WebGLMeshRenderer {
         const isHighlighted =
           highlightLayerId &&
           (highlightLayerId === layer.id || highlightLayerId === layer.parentHandId);
-        if (!showWireframe && !isHighlighted) continue;
+        if ((!showWireframe || wireframeOpacity <= 0.004) && !isHighlighted) continue;
 
         const c = isHighlighted
           ? [1.0, 0.96, 0.42, 0.95]
@@ -542,14 +543,14 @@ export class WebGLMeshRenderer {
       }
 
       // Optional bone & pivot skeleton overlay
-      if (showWireframe && boneLines && boneLines.length >= 4) {
+      if (showWireframe && wireframeOpacity > 0.004 && boneLines && boneLines.length >= 4) {
         const arr = new Float32Array(boneLines);
         gl.bindVertexArray(this.gizmoVao);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.gizmoBuf);
         gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW);
-        gl.uniform4f(this.uLine.color, 1.0, 0.92, 0.38, 0.92);
+        gl.uniform4f(this.uLine.color, 1.0, 0.92, 0.38, 0.92 * wireframeOpacity);
         gl.drawArrays(gl.LINES, 0, arr.length / 2);
-        gl.uniform4f(this.uLine.color, 1.0, 1.0, 1.0, 1.0);
+        gl.uniform4f(this.uLine.color, 1.0, 1.0, 1.0, 1.0 * wireframeOpacity);
         gl.drawArrays(gl.POINTS, 0, arr.length / 2);
       }
     }
